@@ -1,7 +1,0 @@
-# 采集过程产物：可重新生成，不入库
-# 交付数据请放 data/wave1/，用中文表头
-raw/
-raw_detail/
-state/
-meta.csv
-*.log
