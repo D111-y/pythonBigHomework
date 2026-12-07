@@ -1,0 +1,9 @@
+# 运行环境依赖（对应 README「一键运行」）
+# 采集与清洗
+pandas>=2.0
+lxml>=4.9
+requests>=2.31
+# 可视化大屏（Flask + pyecharts + jieba）
+pyecharts>=2.0
+flask>=3.0
+jieba>=0.42

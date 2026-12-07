@@ -36,13 +36,18 @@ flowchart TB
 **推荐技术组合：**
 
 - 数据处理：`requests + pandas + MySQL`
-- 查询接口：`FastAPI`
-- 正式大屏：`Vue 3 + Vite + TypeScript + Pinia + ECharts`
-- `pyecharts` 可保留用于分析阶段的图表原型或报告输出，避免与正式前端组件耦合。
+- 查询接口：`Flask`
+- 正式大屏：`Flask + Pyecharts（后端 dump option）+ 原生 HTML/CSS/JS + ECharts`（按任务书模块 4 进阶路线）
+- `Vue 3 + Vite + TS` 方案暂缓：任务书明确要求 pyecharts 出图，改用 Flask + pyecharts 与评分口径保持一致；W4 落地说明见 [`dashboard/README.md`](dashboard/README.md)
+
+> 落地说明（2026-12-07）：大屏已按任务书「进阶路线」实现为 Flask + Pandas + Pyecharts + HTML/JS，
+> 目录、接口、六张图口径见 `dashboard/README.md`。下文 Vue 3 的模块划分保留作后续工程化参考，W4 未采用。
 
 ## 三、前端进阶实现路线
 
 ### 1. 模块划分
+
+> 以下为 Vue 3 方案的目录设想（W4 未采用）；当前实现见 `dashboard/` 的目录结构。
 
 ```text
 app                 应用入口、全局配置
