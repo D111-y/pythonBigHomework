@@ -35,11 +35,34 @@ PRICE_BANDS = {
 BATCH_ID = "wave1"
 RULE_VERSION = "w3-r1-r8"  # 对应 analysis/clean.py 的 R1—R8
 
-PALETTE = ["#38bdf8", "#818cf8", "#f472b6", "#34d399", "#fbbf24", "#fb7185"]
+# 「Steam 暗房 × 调研档案」：深墨蓝、纸白、暖琥珀。
+# 六个品类在散点、柱状、箱线等图中共用同一套颜色，跨页保持可识别。
+CATEGORY_COLORS = {
+    "卡牌类": "#e1a45b",
+    "沙盒类": "#63ad98",
+    "体育类": "#68a9d2",
+    "动作冒险类": "#c97a68",
+    "Roguelike卡牌构建": "#9f8dc8",
+    "开放世界": "#9cac76",
+}
+PALETTE = list(CATEGORY_COLORS.values())
+ACCENT = "#e9af59"
+ACCENT_2 = "#6eafd0"
 
-TEXT_COLOR = "#94a3b8"
-TITLE_COLOR = "#e2e8f0"
-GRID_LINE_COLOR = "rgba(148, 163, 184, 0.15)"
+TEXT_COLOR = "#a5b6b7"
+TITLE_COLOR = "#edf2ec"
+GRID_LINE_COLOR = "rgba(181, 204, 203, 0.13)"
+TOOLTIP_BG = "rgba(8, 17, 23, 0.96)"
+TOOLTIP_BORDER = "rgba(233, 175, 89, 0.38)"
+
+# 发行年份热力图的样本量分档（颜色只编码游戏数，不编码好评率）。
+HEAT_PIECES = [
+    {"min": 16, "label": "16 款以上", "color": "#f0b35a"},
+    {"min": 8, "max": 15, "label": "8–15 款", "color": "#79b39d"},
+    {"min": 4, "max": 7, "label": "4–7 款", "color": "#3f8692"},
+    {"min": 2, "max": 3, "label": "2–3 款", "color": "#2e5969"},
+    {"min": 1, "max": 1, "label": "1 款", "color": "#1c3543"},
+]
 
 # 词云停用词（中文评论里的高频虚词与 Steam 噪声词）
 STOPWORDS = set(

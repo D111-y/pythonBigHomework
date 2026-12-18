@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """图5：月度评论量与好评率趋势（柱状 + 折线，含 DataZoom）。"""
 from pyecharts import options as opts
 from pyecharts.charts import Bar, Line
@@ -22,7 +22,7 @@ def build(payload):
         counts,
         yaxis_index=0,
         bar_max_width=14,
-        itemstyle_opts=opts.ItemStyleOpts(color="#38bdf8", border_radius=[3, 3, 0, 0]),
+        itemstyle_opts=opts.ItemStyleOpts(color=config.ACCENT_2, border_radius=[2, 2, 0, 0]),
         label_opts=opts.LabelOpts(is_show=False),
     )
     bar.extend_axis(yaxis=axis_opts("好评率（%）", min_=0, max_=100))
@@ -45,8 +45,8 @@ def build(payload):
             yaxis_index=1,
             is_smooth=True,
             symbol_size=0,
-            linestyle_opts=opts.LineStyleOpts(width=2, color="#fbbf24"),
-            itemstyle_opts=opts.ItemStyleOpts(color="#fbbf24"),
+            linestyle_opts=opts.LineStyleOpts(width=2, color=config.ACCENT),
+            itemstyle_opts=opts.ItemStyleOpts(color=config.ACCENT),
             label_opts=opts.LabelOpts(is_show=False),
         )
     )

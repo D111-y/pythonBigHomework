@@ -3,126 +3,383 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Steam 六品类偏好 · 数据分析大屏</title>
+  <meta name="description" content="Steam 六品类选品调研：用公开评论、价格与在线数据，呈现口碑、热度与定价格局。">
+  <title>Steam 六品类选品调研 · 玩家口碑调查档案</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='9' fill='%230b161f'/%3E%3Crect x='11' y='31' width='8' height='21' fill='%23e1a45b'/%3E%3Crect x='23' y='22' width='8' height='30' fill='%2363ad98'/%3E%3Crect x='35' y='14' width='8' height='38' fill='%2368a9d2'/%3E%3Crect x='47' y='26' width='8' height='26' fill='%239cac76'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <span class="logo">STEAM</span>
-      <div class="brand-text">
-        <h1>Steam 游戏市场品类偏好调研</h1>
-        <p>六品类 · 246 款样本 · wave1 采集批次</p>
+  <a class="skip-link" href="#stage">跳到当前研究章节</a>
+
+  <div class="app-frame">
+    <header class="masthead">
+      <div class="masthead__lead">
+        <p class="overline">
+          <span>STEAM · 六品类市场研究</span>
+          <span class="overline__rule" aria-hidden="true"></span>
+          <span>研究档案 01</span>
+        </p>
+        <h1>什么游戏，<span class="title-accent">更容易被玩家接受？</span></h1>
+        <p class="dek">为小团队选品准备一份可比较的证据：把公开评论、价格与在线数据，放到同一张研究桌上。</p>
       </div>
-    </div>
-    <div class="meta">
-      <span class="pill" id="meta-batch">批次 —</span>
-      <span class="pill" id="meta-rule">规则 —</span>
-      <span class="pill" id="meta-time">—</span>
-    </div>
-  </header>
-
-  <section class="filters" aria-label="全局筛选">
-    <div class="filter-group">
-      <span class="filter-label">品类</span>
-      <div class="chips" id="category-chips"></div>
-    </div>
-    <div class="filter-group">
-      <label class="filter-label" for="year-from">发行年份</label>
-      <div class="year-range">
-        <select id="year-from"></select>
-        <span class="dash">—</span>
-        <select id="year-to"></select>
-      </div>
-    </div>
-    <div class="filter-group">
-      <label class="filter-label" for="price-band">价格档</label>
-      <select id="price-band"></select>
-    </div>
-    <div class="filter-group">
-      <label class="filter-label" for="batch">批次</label>
-      <select id="batch"></select>
-    </div>
-    <div class="filter-actions">
-      <button type="button" class="btn ghost" id="reset">重置筛选</button>
-      <span class="status" id="status" role="status" aria-live="polite"></span>
-    </div>
-  </section>
-
-  <section class="kpis" id="kpis" aria-label="核心指标"></section>
-
-  <main class="grid">
-    <article class="card span-2" data-chart="category">
-      <header class="card-head">
-        <h2>六品类口碑与热度对比</h2>
-        <span class="tag">Q1 · 柱状 + 折线双轴</span>
-      </header>
-      <div class="chart-box"><div class="chart" id="chart-category"></div></div>
-      <p class="insight" id="insight-category">加载中…</p>
-    </article>
-
-    <article class="card" data-chart="price_review">
-      <header class="card-head">
-        <h2>价格与口碑关系</h2>
-        <span class="tag">Q2 · 散点</span>
-      </header>
-      <div class="chart-box"><div class="chart" id="chart-price_review"></div></div>
-      <p class="insight" id="insight-price_review">加载中…</p>
-    </article>
-
-    <article class="card" data-chart="price_box">
-      <header class="card-head">
-        <h2>各品类价格分布</h2>
-        <span class="tag">Q2 · 箱线图</span>
-      </header>
-      <div class="chart-box"><div class="chart" id="chart-price_box"></div></div>
-      <p class="insight" id="insight-price_box">加载中…</p>
-    </article>
-
-    <article class="card" data-chart="year_heatmap">
-      <header class="card-head">
-        <h2>发行年份 × 品类 样本分布</h2>
-        <span class="tag">Q3 · 热力图</span>
-      </header>
-      <div class="chart-box"><div class="chart" id="chart-year_heatmap"></div></div>
-      <p class="insight" id="insight-year_heatmap">加载中…</p>
-    </article>
-
-    <article class="card" data-chart="trend">
-      <header class="card-head">
-        <h2>月度评论量与好评率趋势</h2>
-        <span class="tag">Q3 · 时间序列</span>
-      </header>
-      <div class="chart-box"><div class="chart" id="chart-trend"></div></div>
-      <p class="insight" id="insight-trend">加载中…</p>
-    </article>
-
-    <article class="card span-2" data-chart="wordcloud">
-      <header class="card-head">
-        <h2>中文评论高频词</h2>
-        <span class="tag">jieba 分词 · 词云</span>
-      </header>
-      <div class="chart-box"><div class="chart chart-wide" id="chart-wordcloud"></div></div>
-      <p class="insight" id="insight-wordcloud">加载中…</p>
-    </article>
-  </main>
-
-  <section class="card realtime" aria-label="实时监控专区">
-    <header class="card-head">
-      <h2>实时监控专区</h2>
-      <span class="tag warn">W5 接入 WebSocket · 当前为离线快照</span>
+      <dl class="provenance" aria-label="数据来源与版本">
+        <div class="provenance__item">
+          <dt>数据源</dt>
+          <dd>Steam 商店公开页面</dd>
+        </div>
+        <div class="provenance__item">
+          <dt>采集批次</dt>
+          <dd id="meta-batch">—</dd>
+        </div>
+        <div class="provenance__item">
+          <dt>清洗规则</dt>
+          <dd id="meta-rule">—</dd>
+        </div>
+        <div class="provenance__item">
+          <dt>页面更新</dt>
+          <dd id="meta-time">—</dd>
+        </div>
+      </dl>
     </header>
-    <div class="chart-box"><div class="chart chart-wide" id="chart-online"></div></div>
-    <p class="insight" id="insight-online">加载中…</p>
-    <p class="hint" id="realtime-hint">
-      当前展示 spider/realtime 采到的全球在线快照；W5 会把同一区域换成 WebSocket 推送 + 滑动窗口均值 / 阈值告警，节流 1s 刷新。
-    </p>
-  </section>
 
-  <footer class="footer">
-    <span>数据来源：Steam 商店公开页面（spider/）→ 清洗层 data/clean/（wave1）</span>
-    <span>口径：好评率 0–100；多品类游戏在各品类分别计入；详情缺失的 16 款不参与价格与年份筛选</span>
-  </footer>
+    <noscript>
+      <p class="noscript">本页的筛选与图表需要启用 JavaScript。请用支持 JavaScript 的现代浏览器打开。</p>
+    </noscript>
+
+    <section class="kpi-strip" id="kpis" aria-label="当前筛选范围的核心指标" aria-live="polite"></section>
+
+    <nav class="chapter-tabs" role="tablist" aria-label="研究章节">
+      <button class="chapter-tab" id="tab-category" type="button" role="tab"
+              aria-selected="true" aria-controls="panel-category" tabindex="0" data-tab="category">
+        <span class="chapter-tab__no">01</span>
+        <span class="chapter-tab__text">
+          <span class="chapter-tab__label">品类</span>
+          <span class="chapter-tab__sub">口碑与热度</span>
+        </span>
+      </button>
+      <button class="chapter-tab" id="tab-price" type="button" role="tab"
+              aria-selected="false" aria-controls="panel-price" tabindex="-1" data-tab="price">
+        <span class="chapter-tab__no">02</span>
+        <span class="chapter-tab__text">
+          <span class="chapter-tab__label">价格</span>
+          <span class="chapter-tab__sub">价格与口碑</span>
+        </span>
+      </button>
+      <button class="chapter-tab" id="tab-time" type="button" role="tab"
+              aria-selected="false" aria-controls="panel-time" tabindex="-1" data-tab="time">
+        <span class="chapter-tab__no">03</span>
+        <span class="chapter-tab__text">
+          <span class="chapter-tab__label">时间</span>
+          <span class="chapter-tab__sub">供给与节奏</span>
+        </span>
+      </button>
+      <button class="chapter-tab" id="tab-wordcloud" type="button" role="tab"
+              aria-selected="false" aria-controls="panel-wordcloud" tabindex="-1" data-tab="wordcloud">
+        <span class="chapter-tab__no">04</span>
+        <span class="chapter-tab__text">
+          <span class="chapter-tab__label">口碑</span>
+          <span class="chapter-tab__sub">玩家在说什么</span>
+        </span>
+      </button>
+      <button class="chapter-tab" id="tab-online" type="button" role="tab"
+              aria-selected="false" aria-controls="panel-online" tabindex="-1" data-tab="online">
+        <span class="chapter-tab__no">05</span>
+        <span class="chapter-tab__text">
+          <span class="chapter-tab__label">实时</span>
+          <span class="chapter-tab__sub">在线快照</span>
+        </span>
+      </button>
+    </nav>
+
+    <section class="filter-bar" aria-label="全局筛选">
+      <div class="filter-group filter-group--category">
+        <span class="filter-label" id="category-filter-label">品类</span>
+        <div class="chips" id="category-chips" role="group" aria-labelledby="category-filter-label"></div>
+      </div>
+      <div class="filter-group">
+        <label class="filter-label" for="year-from">发行年份</label>
+        <div class="year-range">
+          <select id="year-from"></select>
+          <span class="dash" aria-hidden="true">—</span>
+          <select id="year-to" aria-label="发行年份终点"></select>
+        </div>
+      </div>
+      <div class="filter-group">
+        <label class="filter-label" for="price-band">价格档</label>
+        <select id="price-band"></select>
+      </div>
+      <div class="filter-group">
+        <label class="filter-label" for="batch">批次</label>
+        <select id="batch"></select>
+      </div>
+      <div class="filter-actions">
+        <button type="button" class="btn-reset" id="reset">重置筛选</button>
+        <span class="status" id="status" role="status" aria-live="polite"></span>
+      </div>
+    </section>
+
+    <main class="stage" id="stage">
+      <!-- 01 品类 -->
+      <section class="chapter-panel" id="panel-category" role="tabpanel"
+               aria-labelledby="tab-category" data-panel="category">
+        <header class="chapter-brief">
+          <span class="chapter-brief__index" aria-hidden="true">01</span>
+          <div class="chapter-brief__copy">
+            <p class="eyebrow">Q1 · 品类选择</p>
+            <h2>哪类游戏更受认可，哪类更热？</h2>
+          </div>
+          <p class="chapter-brief__note">口碑看评论 · 热度看样本游戏的在线人数均值</p>
+        </header>
+
+        <div class="chapter-body chapter-body--single">
+          <article class="viz-frame" data-chart="category" aria-labelledby="viz-title-category">
+            <header class="viz-head">
+              <div class="viz-head__lead">
+                <p class="viz-kicker">主证据 · 图 01</p>
+                <h3 id="viz-title-category">六品类口碑与在线热度</h3>
+              </div>
+              <p class="viz-readout">柱：平均在线人数　线：样本好评率</p>
+            </header>
+            <div class="chart-shell">
+              <div class="chart" id="chart-category" role="img" aria-label="六品类口碑与在线热度图，加载中"></div>
+            </div>
+            <p class="chart-note">品类筛选不会改变本图的六类对比，它作用于价格、时间与口碑页；多品类游戏会在各品类分别计入。</p>
+          </article>
+
+          <aside class="evidence-panel" data-story="category" aria-label="品类页的结论与证据">
+            <header class="evidence-head">
+              <p class="eyebrow">先看结论</p>
+              <span class="evidence-kicker">随当前筛选更新</span>
+            </header>
+            <h3 class="evidence-headline" id="headline-category">正在读取结论…</h3>
+            <p class="evidence-summary" id="insight-category">加载中…</p>
+            <dl class="evidence-list" id="evidence-category"></dl>
+            <div class="evidence-caveat">
+              <span>口径边界</span>
+              <p id="caveat-category">加载中…</p>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- 02 价格 -->
+      <section class="chapter-panel" id="panel-price" role="tabpanel"
+               aria-labelledby="tab-price" data-panel="price" hidden>
+        <header class="chapter-brief">
+          <span class="chapter-brief__index" aria-hidden="true">02</span>
+          <div class="chapter-brief__copy">
+            <p class="eyebrow">Q2 · 定价判断</p>
+            <h2>价格越高，评价就越好吗？</h2>
+          </div>
+          <p class="chapter-brief__note">相关性观察不等于因果 · 免费与付费样本量不同</p>
+        </header>
+
+        <div class="chapter-body chapter-body--pair">
+          <div class="viz-cluster viz-cluster--price">
+            <article class="viz-frame" data-chart="price_review" aria-labelledby="viz-title-price_review">
+              <header class="viz-head">
+                <div class="viz-head__lead">
+                  <p class="viz-kicker">主证据 · 图 02</p>
+                  <h3 id="viz-title-price_review">价格 × 好评率：每点是一款游戏</h3>
+                </div>
+                <p class="viz-readout">横轴：现价（¥）　纵轴：好评率（%）<br>每点一款游戏 · 底部滑块可缩放</p>
+              </header>
+              <div class="chart-shell">
+                <div class="chart" id="chart-price_review" role="img" aria-label="价格与好评率散点图，加载中"></div>
+              </div>
+            </article>
+
+            <article class="viz-frame" data-chart="price_box" aria-labelledby="viz-title-price_box">
+              <header class="viz-head">
+                <div class="viz-head__lead">
+                  <p class="viz-kicker">补充证据 · 图 03</p>
+                  <h3 id="viz-title-price_box">各品类现价分布</h3>
+                </div>
+                <p class="viz-readout">箱体为中间 50% 样本</p>
+              </header>
+              <div class="chart-shell">
+                <div class="chart" id="chart-price_box" role="img" aria-label="各品类现价箱线图，加载中"></div>
+              </div>
+              <p class="chart-caption" id="insight-price_box">加载中…</p>
+            </article>
+          </div>
+
+          <aside class="evidence-panel" data-story="price_review" aria-label="价格页的结论与证据">
+            <header class="evidence-head">
+              <p class="eyebrow">先看结论</p>
+              <span class="evidence-kicker">随当前筛选更新</span>
+            </header>
+            <h3 class="evidence-headline" id="headline-price_review">正在读取结论…</h3>
+            <p class="evidence-summary" id="insight-price_review">加载中…</p>
+            <dl class="evidence-list" id="evidence-price_review"></dl>
+            <div class="evidence-caveat">
+              <span>口径边界</span>
+              <p id="caveat-price_review">加载中…</p>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- 03 时间 -->
+      <section class="chapter-panel" id="panel-time" role="tabpanel"
+               aria-labelledby="tab-time" data-panel="time" hidden>
+        <header class="chapter-brief">
+          <span class="chapter-brief__index" aria-hidden="true">03</span>
+          <div class="chapter-brief__copy">
+            <p class="eyebrow">Q3 / Q4 · 时间与供给</p>
+            <h2>评论的时间分布，能说明长期趋势吗？</h2>
+          </div>
+          <p class="chapter-brief__note">评论日期看样本 · 发行年份看供给 · 两者不能混用</p>
+        </header>
+
+        <div class="chapter-body chapter-body--pair">
+          <div class="viz-cluster viz-cluster--time">
+            <article class="viz-frame" data-chart="trend" aria-labelledby="viz-title-trend">
+              <header class="viz-head">
+                <div class="viz-head__lead">
+                  <p class="viz-kicker">主证据 · 图 04</p>
+                  <h3 id="viz-title-trend">评论月度分布与好评率</h3>
+                </div>
+                <p class="viz-readout">柱：评论数 · 线：样本好评率</p>
+              </header>
+              <div class="chart-shell">
+                <div class="chart" id="chart-trend" role="img" aria-label="评论月度分布与好评率图，加载中"></div>
+              </div>
+            </article>
+
+            <article class="viz-frame" data-chart="year_heatmap" aria-labelledby="viz-title-year_heatmap">
+              <header class="viz-head">
+                <div class="viz-head__lead">
+                  <p class="viz-kicker">补充证据 · 图 05</p>
+                  <h3 id="viz-title-year_heatmap">发行年份 × 品类样本数</h3>
+                </div>
+                <p class="viz-readout">颜色：样本款数 · 悬停看好评率</p>
+              </header>
+              <div class="chart-shell">
+                <div class="chart" id="chart-year_heatmap" role="img" aria-label="发行年份与品类样本分布热力图，加载中"></div>
+              </div>
+              <p class="chart-caption" id="insight-year_heatmap">加载中…</p>
+            </article>
+          </div>
+
+          <aside class="evidence-panel" data-story="trend" aria-label="时间页的结论与证据">
+            <header class="evidence-head">
+              <p class="eyebrow">先看结论</p>
+              <span class="evidence-kicker">随当前筛选更新</span>
+            </header>
+            <h3 class="evidence-headline" id="headline-trend">正在读取结论…</h3>
+            <p class="evidence-summary" id="insight-trend">加载中…</p>
+            <dl class="evidence-list" id="evidence-trend"></dl>
+            <div class="evidence-caveat">
+              <span>口径边界</span>
+              <p id="caveat-trend">加载中…</p>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- 04 口碑 -->
+      <section class="chapter-panel" id="panel-wordcloud" role="tabpanel"
+               aria-labelledby="tab-wordcloud" data-panel="wordcloud" hidden>
+        <header class="chapter-brief">
+          <span class="chapter-brief__index" aria-hidden="true">04</span>
+          <div class="chapter-brief__copy">
+            <p class="eyebrow">Q4 · 口碑内容</p>
+            <h2>玩家反复在说的，是什么？</h2>
+          </div>
+          <p class="chapter-brief__note">jieba 分词 · 词频不是情感 · 样本仅限中文有效评论</p>
+        </header>
+
+        <div class="chapter-body chapter-body--single">
+          <article class="viz-frame" data-chart="wordcloud" aria-labelledby="viz-title-wordcloud">
+            <header class="viz-head">
+              <div class="viz-head__lead">
+                <p class="viz-kicker">主证据 · 图 06</p>
+                <h3 id="viz-title-wordcloud">中文评论高频词</h3>
+              </div>
+              <p class="viz-readout">字号：词频 · 悬停看出现次数</p>
+            </header>
+            <div class="chart-shell">
+              <div class="chart" id="chart-wordcloud" role="img" aria-label="中文评论高频词词云图，加载中"></div>
+            </div>
+            <p class="chart-note">去停用词后取词频 Top 120；高频词反映被提到多少次，不等同于好评或差评。</p>
+          </article>
+
+          <aside class="evidence-panel" data-story="wordcloud" aria-label="口碑页的结论与证据">
+            <header class="evidence-head">
+              <p class="eyebrow">先看结论</p>
+              <span class="evidence-kicker">随当前筛选更新</span>
+            </header>
+            <h3 class="evidence-headline" id="headline-wordcloud">正在读取结论…</h3>
+            <p class="evidence-summary" id="insight-wordcloud">加载中…</p>
+            <dl class="evidence-list" id="evidence-wordcloud"></dl>
+            <div class="word-ledger-wrap">
+              <div class="word-ledger-head">
+                <span>高频词榜</span>
+                <span>出现次数</span>
+              </div>
+              <ol class="word-ledger" id="word-ledger" aria-label="高频词排行"></ol>
+            </div>
+            <div class="evidence-caveat">
+              <span>口径边界</span>
+              <p id="caveat-wordcloud">加载中…</p>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- 05 实时 -->
+      <section class="chapter-panel" id="panel-online" role="tabpanel"
+               aria-labelledby="tab-online" data-panel="online" hidden>
+        <header class="chapter-brief">
+          <span class="chapter-brief__index" aria-hidden="true">05</span>
+          <div class="chapter-brief__copy">
+            <p class="eyebrow">观察 · 在线快照</p>
+            <h2>此刻的 Steam，同时在线是什么水位？</h2>
+          </div>
+          <p class="chapter-brief__note">当前为离线快照 · WebSocket 实时推送尚未接入</p>
+        </header>
+
+        <div class="chapter-body chapter-body--single">
+          <article class="viz-frame" data-chart="online" aria-labelledby="viz-title-online">
+            <header class="viz-head">
+              <div class="viz-head__lead">
+                <p class="viz-kicker">离线观察 · 图 07</p>
+                <h3 id="viz-title-online">全球 Steam 同时在线人数</h3>
+              </div>
+              <p class="viz-readout">纵轴：在线人数 · 30 分钟粒度 · 可拖动缩放</p>
+            </header>
+            <div class="chart-shell">
+              <div class="chart" id="chart-online" role="img" aria-label="全球 Steam 同时在线人数折线图，加载中"></div>
+            </div>
+            <div class="live-gate" role="note">
+              <span class="live-gate__dot" aria-hidden="true"></span>
+              <span>数据通道未连接：这里展示的是历史快照，不是实时流；下一阶段再接入 WebSocket 实时推送与节流更新。</span>
+            </div>
+          </article>
+
+          <aside class="evidence-panel" data-story="online" aria-label="在线快照页的结论与证据">
+            <header class="evidence-head">
+              <p class="eyebrow">先看结论</p>
+              <span class="evidence-kicker">离线快照</span>
+            </header>
+            <h3 class="evidence-headline" id="headline-online">正在读取结论…</h3>
+            <p class="evidence-summary" id="insight-online">加载中…</p>
+            <dl class="evidence-list" id="evidence-online"></dl>
+            <div class="evidence-caveat">
+              <span>口径边界</span>
+              <p id="caveat-online">加载中…</p>
+            </div>
+          </aside>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span class="footer__source"><strong>来源</strong> Steam 商店公开页面 → <code>data/clean</code> → wave1</span>
+      <span class="footer__note">口径：每款游戏最多抽取 100 条评论；好评率为样本好评率；现价缺失不等于免费。</span>
+    </footer>
+  </div>
 
   <script src="{{ url_for('static', filename='vendor/echarts.min.js') }}"></script>
   <script src="{{ url_for('static', filename='vendor/echarts-wordcloud.min.js') }}"></script>
