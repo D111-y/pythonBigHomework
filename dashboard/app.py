@@ -78,12 +78,16 @@ def ok(data, insight=None, empty=False, chart=None):
     return jsonify(body)
 
 
-def _chart_response(builder, payload, chart_id, insight=None):
+def _chart_response(builder, payload, chart_id, insight=None, story=None):
     empty = payload is None
     option = None if empty else options.serialize(builder(payload))
     message = insight or (payload["insight"] if payload and "insight" in payload else None)
+    data = {"option": option, "chart": chart_id}
+    story = story or (payload.get("story") if payload else None)
+    if story:
+        data["story"] = story
     return ok(
-        {"option": option, "chart": chart_id},
+        data,
         insight=message,
         empty=empty or option is None,
         chart=chart_id,
@@ -120,7 +124,13 @@ def create_app():
         scope = store.filter_scope(**filters)
         payload = store.category_profile(scope)
         if not payload["rows"]:
-            return _chart_response(category.build, None, "category", insight=payload["insight"])
+            return _chart_response(
+                category.build,
+                None,
+                "category",
+                insight=payload["insight"],
+                story=payload.get("story"),
+            )
         return _chart_response(category.build, payload, "category")
 
     @app.get("/api/v1/analysis/price-review")
@@ -128,7 +138,13 @@ def create_app():
         scope = store.filter_scope(**parse_filters())
         payload = store.price_review(scope)
         if not payload["series"]:
-            payload = None
+            return _chart_response(
+                price_review.build,
+                None,
+                "price_review",
+                insight=payload["insight"],
+                story=payload.get("story"),
+            )
         return _chart_response(price_review.build, payload, "price_review")
 
     @app.get("/api/v1/analysis/price-distribution")
@@ -136,7 +152,13 @@ def create_app():
         scope = store.filter_scope(**parse_filters())
         payload = store.price_box(scope)
         if not payload["boxes"]:
-            payload = None
+            return _chart_response(
+                price_box.build,
+                None,
+                "price_box",
+                insight=payload["insight"],
+                story=payload.get("story"),
+            )
         return _chart_response(price_box.build, payload, "price_box")
 
     @app.get("/api/v1/analysis/time-trend")
@@ -144,7 +166,13 @@ def create_app():
         scope = store.filter_scope(**parse_filters())
         payload = store.monthly_trend(scope)
         if not payload["months"]:
-            payload = None
+            return _chart_response(
+                trend.build,
+                None,
+                "trend",
+                insight=payload["insight"],
+                story=payload.get("story"),
+            )
         return _chart_response(trend.build, payload, "trend")
 
     @app.get("/api/v1/analysis/year-heatmap")
@@ -152,7 +180,13 @@ def create_app():
         scope = store.filter_scope(**parse_filters())
         payload = store.year_heatmap(scope)
         if not payload["data"]:
-            payload = None
+            return _chart_response(
+                year_heatmap.build,
+                None,
+                "year_heatmap",
+                insight=payload["insight"],
+                story=payload.get("story"),
+            )
         return _chart_response(year_heatmap.build, payload, "year_heatmap")
 
     @app.get("/api/v1/analysis/word-frequency")
@@ -160,14 +194,22 @@ def create_app():
         scope = store.filter_scope(**parse_filters())
         payload = store.word_freq(scope)
         if not payload["words"]:
-            payload = None
-        resp = _chart_response(wordcloud.build, payload, "wordcloud")
-        if payload:
+            resp = _chart_response(
+                wordcloud.build,
+                None,
+                "wordcloud",
+                insight=payload["insight"],
+                story=payload.get("story"),
+            )
             resp_data = resp.get_json()
-            resp_data["data"]["sample_reviews"] = payload["sample_reviews"]
-            resp_data["data"]["words"] = payload["words"][:30]
+            resp_data["data"]["sample_reviews"] = 0
+            resp_data["data"]["words"] = []
             return jsonify(resp_data)
-        return resp
+        resp = _chart_response(wordcloud.build, payload, "wordcloud")
+        resp_data = resp.get_json()
+        resp_data["data"]["sample_reviews"] = payload["sample_reviews"]
+        resp_data["data"]["words"] = payload["words"][:30]
+        return jsonify(resp_data)
 
     @app.get("/api/v1/snapshots/online")
     def snapshots_online():

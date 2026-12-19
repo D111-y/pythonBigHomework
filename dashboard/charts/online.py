@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """图7：全球 Steam 在线人数快照（实时专区初始数据，W5 接 WebSocket）。"""
 from pyecharts import options as opts
 from pyecharts.charts import Line
@@ -19,9 +19,9 @@ def build(payload):
         is_smooth=True,
         symbol_size=0,
         is_symbol_show=False,
-        linestyle_opts=opts.LineStyleOpts(width=2, color="#34d399"),
-        itemstyle_opts=opts.ItemStyleOpts(color="#34d399"),
-        areastyle_opts=opts.AreaStyleOpts(opacity=0.18, color="#34d399"),
+        linestyle_opts=opts.LineStyleOpts(width=2, color=config.ACCENT_2),
+        itemstyle_opts=opts.ItemStyleOpts(color=config.ACCENT_2),
+        areastyle_opts=opts.AreaStyleOpts(opacity=0.15, color=config.ACCENT_2),
         label_opts=opts.LabelOpts(is_show=False),
     )
     line.set_global_opts(

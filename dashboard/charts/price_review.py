@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """图2：价格与好评率关系（散点，按主品类分色）。"""
 from pyecharts import options as opts
 from pyecharts.charts import Scatter
@@ -11,12 +11,14 @@ def build(payload):
     scatter = Scatter(init_opts=init_opts())
     scatter.add_xaxis([])
     for idx, series in enumerate(payload["series"]):
-        color = config.PALETTE[idx % len(config.PALETTE)]
+        color = config.CATEGORY_COLORS.get(
+            series["name"], config.PALETTE[idx % len(config.PALETTE)]
+        )
         scatter.add_yaxis(
             series["name"],
             series["data"],
-            symbol_size=9,
-            itemstyle_opts=opts.ItemStyleOpts(color=color, opacity=0.8, border_color="#0b1220"),
+            symbol_size=8.5,
+            itemstyle_opts=opts.ItemStyleOpts(color=color, opacity=0.88, border_color="#0b161f"),
             label_opts=opts.LabelOpts(is_show=False),
         )
 

@@ -12,15 +12,26 @@ def build(payload):
     cats = [r["category"] for r in rows]
     online = [r["avg_online"] for r in rows]
     rate = [r["positive_rate_pct"] if r["positive_rate_pct"] is not None else 0 for r in rows]
+    online_items = [
+        opts.BarItem(
+            name=cat,
+            value=value,
+            itemstyle_opts=opts.ItemStyleOpts(
+                color=config.CATEGORY_COLORS.get(cat, config.ACCENT_2),
+                border_radius=[2, 2, 0, 0],
+            ),
+        )
+        for cat, value in zip(cats, online)
+    ]
 
     bar = Bar(init_opts=init_opts())
     bar.add_xaxis(cats)
     bar.add_yaxis(
         "平均在线人数",
-        online,
+        online_items,
         yaxis_index=0,
         bar_width="42%",
-        itemstyle_opts=opts.ItemStyleOpts(color="#38bdf8", border_radius=[4, 4, 0, 0]),
+        itemstyle_opts=opts.ItemStyleOpts(color=config.ACCENT_2),
         label_opts=opts.LabelOpts(is_show=False),
     )
     bar.extend_axis(yaxis=axis_opts("好评率（%）", min_=0, max_=110))
@@ -43,10 +54,10 @@ def build(payload):
             yaxis_index=1,
             is_smooth=True,
             symbol_size=7,
-            linestyle_opts=opts.LineStyleOpts(width=2.4, color="#fbbf24"),
-            itemstyle_opts=opts.ItemStyleOpts(color="#fbbf24"),
+            linestyle_opts=opts.LineStyleOpts(width=2.4, color=config.ACCENT),
+            itemstyle_opts=opts.ItemStyleOpts(color=config.ACCENT),
             label_opts=opts.LabelOpts(
-                is_show=True, color="#fbbf24", font_size=11, formatter="{c}%", position="top"
+                is_show=True, color=config.ACCENT, font_size=11, formatter="{c}%", position="top"
             ),
         )
     )
