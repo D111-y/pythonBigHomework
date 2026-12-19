@@ -100,7 +100,10 @@ def get_players(opener, appid, tries=3):
             resp = obj.get("response") or {}
             if resp.get("result") != 1:
                 return None, "result=%s" % resp.get("result")
-            return int(resp.get("player_count", 0)), None
+            count = resp.get("player_count")
+            if type(count) is not int or count < 0:
+                return None, "缺少有效的 player_count"
+            return count, None
         except urllib.error.HTTPError as e:
             if e.code in (429, 500, 502, 503, 504) and i < tries:
                 log.warning("  HTTP %s，%s 秒后重试", e.code, wait)

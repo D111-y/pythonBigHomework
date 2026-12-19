@@ -37,7 +37,7 @@ def build(payload):
         axisline_opts=opts.AxisLineOpts(linestyle_opts=opts.LineStyleOpts(color=config.GRID_LINE_COLOR)),
         splitline_opts=opts.SplitLineOpts(is_show=False),
     )
-    global_opts["yaxis_opts"] = axis_opts("现价（¥）", min_=0, max_=420)
+    global_opts["yaxis_opts"] = axis_opts(payload["column"] + "（¥）", min_=0)
     global_opts["tooltip_opts"] = opts.TooltipOpts(
         trigger="item",
         background_color=config.TOOLTIP_BG,

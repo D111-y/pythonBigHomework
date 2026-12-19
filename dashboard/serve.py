@@ -4,9 +4,26 @@ import argparse
 import os
 import sys
 
+import uvicorn
+from a2wsgi import WSGIMiddleware
+from fastapi import FastAPI
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from dashboard.app import create_app  # noqa: E402
+from dashboard.realtime import register_replay  # noqa: E402
+from dashboard.services.data_store import get_store  # noqa: E402
+
+
+def create_server():
+    """FastAPI 接收 WebSocket，原有的只读 HTTP 接口仍由 Flask 提供。"""
+    server = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
+    flask = create_app()
+    history = get_store().global_history
+    points = tuple(zip(history["stat_time"].tolist(), history["online_users"].tolist()))
+    register_replay(server, points)
+    server.mount("/", WSGIMiddleware(flask))
+    return server
 
 
 def main():
@@ -16,9 +33,12 @@ def main():
     parser.add_argument("--debug", action="store_true")
     args = parser.parse_args()
 
-    app = create_app()
+    app = create_server()
     print("大屏地址： http://%s:%d" % (args.host, args.port))
-    app.run(host=args.host, port=args.port, debug=args.debug, use_reloader=False)
+    uvicorn.run(
+        app, host=args.host, port=args.port, ws="websockets-sansio",
+        log_level="debug" if args.debug else "info",
+    )
 
 
 if __name__ == "__main__":

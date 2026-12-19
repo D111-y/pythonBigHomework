@@ -1,6 +1,54 @@
-# Steam 游戏市场品类偏好调研
+# GameScope · Steam 游戏市场品类偏好调研
 
-> 项目实施框架与团队协作方案
+GameScope 比较六个品类的玩家评价、定价和在线人数。大屏分为**品类概览、价格分析、时间对比、玩家口碑、在线监控、研究总结**六页。前四页共用筛选条件，后两页分别呈现全站历史回放和完整样本的研究结论。
+
+## 本地运行
+
+在仓库根目录打开 PowerShell。推荐使用 Python 3.13。已有虚拟环境时可跳过第一条命令。从旧版升级时需重新安装依赖，加入 WebSocket 服务所需的包。
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -X utf8 -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -X utf8 dashboard/serve.py
+```
+
+打开 [http://127.0.0.1:8765](http://127.0.0.1:8765)。依赖装好后，只需执行最后一条命令。若端口被占用，在启动命令末尾追加 `--port 9000`，浏览器也改用 9000。按 Ctrl+C 退出。
+
+**运行只需要本地文件。** Uvicorn 在同一个端口提供 Flask 网页、只读 API 和 FastAPI WebSocket。Pandas 从 CSV 读取数据，pyecharts 生成图表配置，浏览器使用本地 ECharts 资源。演示无需联网、安装 MySQL、重跑爬虫或构建前端。
+
+## 怎样核对样本与结果
+
+| 数据 | 当前范围 | 核对依据 |
+|---|---|---|
+| 原始样本 | 246 款游戏、24,182 条评论 | [第一轮字段说明](data/wave1/字段说明.md) |
+| 正式分析样本 | 排除 2 个无效条目和 4 款评论不足 100 条的游戏，保留 240 款、24,000 条评论 | [清洗报告](data/clean/清洗报告.md) |
+| 价格与发行年份 | 224 款有相应详情。另 16 款价格未知，仅 0 元算免费 | [探索性分析](data/clean/探索性分析.md) |
+| 两轮单款在线人数 | 每轮采到 245 款，按游戏 ID 配对后有 240 款属于正式分析样本 | [第二轮采集记录与核验方法](data/wave2/README.md) |
+| 全站在线回放 | 2026 年 12 月 3–6 日的 145 个历史点，原始间隔 30 分钟 | [全站在线历史](spider/realtime/global_online_history.csv) |
+
+两轮单款在线人数分别采于北京时间 2026 年 12 月 5 日 19:12–19:16 和 12 月 19 日 22:21–22:26。240 款配对游戏中，186 款上升、53 款下降、1 款持平。逐款计算第二轮减第一轮，差值中位数为 **+245.5 人**。第二轮采样时间晚约三小时，两次观测只能说明这两个窗口的差异。第二轮只补采在线人数，价格和评论仍取自第一轮。
+
+在另一个 PowerShell 窗口运行前两条命令，可分别检查全量数据和正式分析样本。后两条命令可独立运行，离线核验采样记录并执行自动化测试。
+
+```powershell
+(Invoke-RestMethod http://127.0.0.1:8765/api/v1/health).data
+(Invoke-RestMethod http://127.0.0.1:8765/api/v1/dashboard/summary).data
+.\.venv\Scripts\python.exe -X utf8 spider/sample_wave2.py --verify
+.\.venv\Scripts\python.exe -X utf8 -m unittest discover -s tests -v
+```
+
+[大屏使用与验收指南](dashboard/README.md) 说明了筛选、接口、WebSocket 续播和复测步骤。若需重新生成清洗表与统计摘要，依次运行 `analysis/clean.py` 和 `analysis/eda.py`，使用上述虚拟环境解释器。这两步会更新 `data/clean/` 中的文件，完成后请重启服务。保留 `data/wave1/` 和 `data/wave2/` 的原始观测。
+
+## 立项规划与分工存档
+
+以下十一节保留立项和 W4 阶段的设计、里程碑与三人分工，便于核对实施过程。当前版本采用上述运行步骤和[最新版接口约定](dashboard/README.md#http-接口)。阅读旧方案时请留意三项变化。
+
+- MySQL 三层库与 Vue 工程化方案保留作扩展。运行中的大屏直接读取 CSV，`sql/` 提供建表与维度种子。根目录 `data/reviews.csv` 等小文件仅用于早期爬虫演示。
+- 第七节的前端计时器方案已升级为真实 WebSocket 连接。服务端按时间顺序回放全站历史点，计算滚动均值、变化率和告警，用户可暂停或继续。回放独立于单款游戏的两轮采样。
+- 对应 Q3 的跨期比较由 `GET /api/v1/analysis/comparison` 提供。`time-trend` 展示近期评论的月度分布。六页大屏已增加研究总结页。
+
+<details>
+<summary>展开原始项目实施框架与团队协作方案</summary>
 
 ## 一、方案依据与实施边界
 
@@ -213,3 +261,5 @@ source data/steam.sql
 - **模拟数据被误认为真实数据**：界面和代码均明确标识，禁止回写数据库或进入报告统计。
 - **性能与内存问题**：后端聚合、前端按需加载、请求防抖、图表销毁和模拟流清理作为 W5 必验项。
 - **合并冲突与贡献不清**：小步 PR、禁止直接提交主分支、每周检查点确认任务状态和个人提交记录。
+
+</details>

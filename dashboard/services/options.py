@@ -64,6 +64,7 @@ def base_global_opts(title="", legend_show=True, datazoom=None, toolbox=True):
         ),
         "toolbox_opts": opts.ToolboxOpts(
             is_show=toolbox,
+            pos_left=None,
             pos_right="2%",
             pos_top="12%",
             feature={

@@ -1,9 +1,5 @@
 # -*- coding: utf-8 -*-
-"""脏数据体检表：wave1 三份数据的缺失/重复/异常体检。
-
-产出 data/wave1/脏数据体检表.md，供 12/14 汇报 2 使用。
-只读不写，不动原始数据。
-"""
+"""检查 wave1 原始表的缺失、重复和异常，只写入脏数据体检表.md。"""
 import os
 import pandas as pd
 
@@ -32,8 +28,8 @@ rev = pd.read_csv(os.path.join(WAVE1, "评论数据_wave1_按品类排序.csv"),
 sec("1. 评论数据（评论数据_wave1_按品类排序.csv）")
 L.append(f"- 总行数：**{len(rev):,}**；涉及游戏：**{rev['游戏ID'].nunique()}** 款")
 L.append(f"- 评测ID 重复数：**{rev['评测ID'].duplicated().sum()}**（唯一性验证）")
-L.append("- ⚠️ 无 `captured_at` / `batch_id` 字段——五口径第 1 条未满足，"
-         "W3 清洗时需补批次标记，否则 W4 跨期对比做不了")
+if not {"captured_at", "batch_id"}.issubset(rev.columns):
+    L.append("- 缺少批次字段，由清洗脚本补充评论批次与采集完成日。")
 
 sec("1.1 各列缺失率（只列 >0 的列，按缺失率降序）")
 miss = rev.isna().mean().mul(100).round(2)
@@ -48,7 +44,6 @@ g = rev.groupby("所属品类")
 cat = pd.DataFrame({
     "评论条数": g.size(),
     "游戏款数": g["游戏ID"].nunique(),
-    "每款最少": g.size() // 1,  # placeholder
 })
 per_game = rev.groupby(["所属品类", "游戏ID"]).size().reset_index(name="n")
 agg = per_game.groupby("所属品类")["n"].agg(["min", "median", "max"])
@@ -74,14 +69,14 @@ up = rev["是否好评"].mean() * 100
 L.append(f"- 好评率：**{up:.1f}%**（0–100 口径）")
 empty = rev["评测正文"].isna() | (rev["评测正文"].astype(str).str.strip() == "")
 L.append(f"- 空评测正文：**{empty.sum():,}** 条（{empty.mean()*100:.1f}%）")
-tl = rev["评测正文"].astype(str).str.len()
+tl = rev["评测正文"].fillna("").str.replace(r"\r\n?", "\n", regex=True).str.len()
 L.append(f"- 文本长度：中位 {int(tl.median())}，P95 {int(tl.quantile(.95))}，"
          f"最大 {int(tl.max())}")
 
 sec("1.5 时间戳范围")
 t0 = pd.to_datetime(rev["评测时间(Unix)"], unit="s")
-L.append(f"- 评测时间：{t0.min()} ~ {t0.max()}")
-L.append(f"- ⚠️ filter=recent 采样，时间集中在近期；跨期对比只能靠 W4 第二批")
+L.append(f"- 评测时间（UTC）：{t0.min()} ~ {t0.max()}")
+L.append("- 按最近评论采样，月度分布仅描述样本覆盖。在线变化须单独比较两轮在线快照。")
 
 sec("1.6 时长字段异常")
 for col in ["总时长(分钟)", "评测时已玩时长(分钟)", "近两周时长(分钟)"]:
@@ -92,10 +87,12 @@ for col in ["总时长(分钟)", "评测时已玩时长(分钟)", "近两周时�
 
 # ================= 游戏详情 =================
 sec("2. 游戏详情（游戏详情_wave1.csv）")
+games = pd.read_csv(os.path.join(WAVE1, "游戏清单_246款.csv"), encoding="utf-8-sig")
 det = pd.read_csv(os.path.join(WAVE1, "游戏详情_wave1.csv"), encoding="utf-8-sig")
-L.append(f"- 行数：**{len(det)}** / 246（16 款锁区/未发售缺失，见字段说明）")
-L.append(f"- 免费游戏：{int(det['是否免费'].sum())} 款（价格记 0）")
-paid = det[det["是否免费"] == 0]
+missing = (~games["游戏ID"].isin(det["游戏ID"])).sum()
+L.append(f"- 行数：**{len(det)}** / {len(games)}（{missing} 款缺失，见字段说明）")
+L.append(f"- 免费游戏：{int(det['现价(¥)'].eq(0).sum())} 款（价格记 0）")
+paid = det[det["现价(¥)"].gt(0)]
 L.append(f"- 付费价格(¥)：中位 {paid['现价(¥)'].median():.0f}，"
          f"最小 {paid['现价(¥)'].min():.0f}，最大 {paid['现价(¥)'].max():.0f}")
 L.append(f"- 发行年份范围：{int(det['发行年份'].min())} ~ {int(det['发行年份'].max())}")
@@ -106,23 +103,22 @@ L.append(f"- Metacritic 缺失：{mc.isna().sum()} 款（{mc.isna().mean()*100:.
 # ================= 在线人数 =================
 sec("3. 在线人数（在线人数_wave1.csv）")
 pl = pd.read_csv(os.path.join(WAVE1, "在线人数_wave1.csv"), encoding="utf-8-sig")
-L.append(f"- 行数：**{len(pl)}** / 246（Fable 未发售 404）")
-L.append(f"- 采样轮次：1（2026-12-05 19:12–19:16）——瞬时值，"
-         f"Q3 若要时间序列需多轮追加")
+L.append(f"- 覆盖游戏：**{pl['游戏ID'].nunique()}** / {len(games)} 款")
+L.append(f"- 首轮采样（北京时间）：{pl['采集时间'].min()} 至 {pl['采集时间'].max()}。")
 zero = (pl["在线人数"] == 0).sum()
-L.append(f"- 在线人数为 0：{zero} 款（冷门/未发售）")
+L.append(f"- 在线人数为 0：{zero} 款。无观测与实际观测为零须区分。")
 top = pl.nlargest(5, "在线人数")
 table(top[["游戏名称", "在线人数"]].values.tolist(), ["在线 Top5", "人数"])
 
 sec("4. 体检结论（清洗优先级）")
-L.append("""1. **补 captured_at / batch_id**：评论表缺批次字段，W3 清洗必须补（口径第 1 条）
-2. **空评测正文** 与语言过滤：中文占比、空文本剔除规则待定，影响 Q1
-3. **时长字段极端值**：P99 已远超正常范围，EDA 需截尾或 winsorize
-4. **Metacritic 缺失率高**：Q2 若用它做指标，要在报告里声明口径
-5. **样本不足 4 款 + Fable/EA Play**：打标记，不进统计""")
+L.append("""1. 评论采集日期精度为天，单款在线观测精度为秒。
+2. 空正文仍可计入好评率。文本分析另筛简体中文且正文至少 8 字符的评论。
+3. 评测时长和近期时长须核查与累计时长的关系，另比较缩尾前后的均值。
+4. Metacritic 缺失率高，正式指标使用样本好评率。
+5. 无效对象和评论不足 100 条的游戏保留在维表，退出正式分析。""")
 
 with open(OUT, "w", encoding="utf-8") as f:
     f.write("# wave1 脏数据体检表\n")
-    f.write("生成时间：2026-12-05，脚本：analysis/health_check.py\n")
+    f.write("第一轮原始数据，脚本 analysis/health_check.py\n")
     f.write("\n".join(L) + "\n")
 print(f"写出 {OUT}")

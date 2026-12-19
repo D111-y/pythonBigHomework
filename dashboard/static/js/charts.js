@@ -1,339 +1,229 @@
-/* 图表渲染：统一主题补丁、tooltip 可读性、隐藏页安全 resize、实例销毁 */
+/* ECharts 共用外观与事件。每次只绘制当前章节的可见图表。 */
 const Charts = (() => {
-  const FONT = '"Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif';
-  const DISPLAY_FONT = '"Bahnschrift", "DIN Alternate", "Segoe UI", sans-serif';
-  const PAPER = "#edf2ec";
-  const PAPER_DIM = "#a5b6b7";
-  const GRID = "rgba(181, 204, 203, 0.13)";
-  const TOOLTIP_BG = "rgba(8, 17, 23, 0.96)";
-  const TOOLTIP_BORDER = "rgba(233, 175, 89, 0.38)";
-  const CATEGORY_COLORS = {
-    "卡牌类": "#e1a45b",
-    "沙盒类": "#63ad98",
-    "体育类": "#68a9d2",
-    "动作冒险类": "#c97a68",
-    "Roguelike卡牌构建": "#9f8dc8",
-    "开放世界": "#9cac76",
-  };
-  const WORD_COLORS = ["#e9af59", "#6eafd0", "#edf2ec", "#63ad98", "#9f8dc8", "#c98470"];
   const instances = new Map();
+  const layouts = new Map();
+  const lime = "#c1f574", lilac = "#ad95ff", muted = "#a8adc3";
+  const fmt = v => v == null ? "—" : Number(v).toLocaleString("zh-CN");
+  const pct = v => v == null ? "—" : fmt(v) + "%";
+  const escape = str => String(str ?? "").replace(/[&<>"']/g, c => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  })[c]);
+  const short = s => s.replace("Roguelike卡牌构建", "Roguelike\n卡牌构建");
+  const compact = n => n >= 10000 ? +(n / 10000).toFixed(2) + "万" : fmt(n);
+  const vertical = (top, bottom) => ({
+    type: "linear", x: 0, y: 0, x2: 0, y2: 1, colorStops: [{ offset: 0, color: top }, { offset: 1, color: bottom }]
+  });
 
-  function escapeHtml(text) {
-    return String(text == null ? "" : text).replace(/[&<>"']/g, (ch) => ({
-      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-    }[ch]));
-  }
-
-  function formatNumber(value) {
-    if (value === null || value === undefined) return "-";
-    return Number(value).toLocaleString("zh-CN");
-  }
-
-  function formatCompact(value) {
-    const num = Number(value);
-    if (!isFinite(num)) return "-";
-    if (Math.abs(num) >= 100000000) return (num / 100000000).toFixed(2) + " 亿";
-    if (Math.abs(num) >= 10000) {
-      const wan = num / 10000;
-      return (Math.abs(wan) >= 100 ? Math.round(wan).toLocaleString("zh-CN") : wan.toFixed(1)) + " 万";
-    }
-    return formatNumber(num);
-  }
-
-  function init(id) {
-    const el = document.getElementById(id);
-    if (!el) return null;
-    let chart = instances.get(id);
-    if (!chart || chart.isDisposed()) {
-      chart = echarts.init(el, null, { renderer: "canvas" });
-      instances.set(id, chart);
-    }
-    return chart;
-  }
-
-  function list(value, fallback) {
-    return Array.isArray(value) ? value : fallback;
-  }
-
-  function enhance(id, option) {
-    const opt = Object.assign({}, option);
+  function common(opt, narrow) {
     opt.backgroundColor = "transparent";
-    opt.textStyle = Object.assign({ fontFamily: FONT, color: PAPER_DIM }, opt.textStyle || {});
-    opt.tooltip = Object.assign(
-      {
-        confine: true,
-        backgroundColor: TOOLTIP_BG,
-        borderColor: TOOLTIP_BORDER,
-        borderWidth: 1,
-        padding: [9, 11],
-        textStyle: { color: PAPER, fontSize: 12, fontFamily: FONT },
-      },
-      opt.tooltip || {}
-    );
-    opt.animationDuration = 460;
-    opt.animationDurationUpdate = 360;
-    opt.animationEasing = "cubicOut";
-    opt.animationEasingUpdate = "cubicOut";
-
-    const series = list(opt.series, []);
-    series.forEach((item) => {
-      if (item.type !== "wordCloud") {
-        item.itemStyle = Object.assign({ borderColor: "#0b161f" }, item.itemStyle || {});
-      }
+    opt.animation = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    opt.animationDuration = 420;
+    opt.animationDurationUpdate = 380;
+    opt.textStyle = { fontFamily: '"Segoe UI","Microsoft YaHei UI",sans-serif', color: muted };
+    opt.tooltip = {
+      ...opt.tooltip, confine: true, backgroundColor: "#1e1f2d", borderColor: "#404259",
+      padding: [10, 14], textStyle: { color: "#f2f3fa", fontSize: narrow ? 12 : 13 },
+      extraCssText: "max-width:95%;white-space:normal;overflow-wrap:anywhere;line-height:1.7",
+      axisPointer: { type: "shadow", shadowStyle: { color: "#ffffff05" } }
+    };
+    (opt.legend || []).forEach(l => {
+      // 滚动图例的翻页器也占宽度，明确限定容器，避免它盖住右侧工具栏。
+      Object.assign(l, { top: 0, left: 0, type: "scroll", right: "auto",
+        width: opt.toolbox?.show ? (narrow ? "63%" : "81%") : "98%",
+        itemWidth: 12, itemHeight: 9, itemGap: narrow ? 9 : 15, textStyle: { fontSize: narrow ? 11 : 12, color: muted },
+        pageIconSize: 11, pageIconColor: lilac, pageTextStyle: { color: muted } });
     });
-
-    // 图例靠左、工具箱靠右、共同占用图表顶部一行，避免碰撞双轴标题。
-    list(opt.legend, []).forEach((item) => {
-      item.top = "0%";
-      item.left = "left";
-      delete item.right;
-      item.itemWidth = 12;
-      item.itemHeight = 8;
-      item.itemGap = 8;
-      item.textStyle = Object.assign(
-        { color: PAPER_DIM, fontFamily: FONT, fontSize: 10 },
-        item.textStyle || {}
-      );
+    if (opt.toolbox) {
+      const t = opt.toolbox;
+      Object.assign(t, { left: "auto", top: 0, right: 0, itemSize: 14, itemGap: 13, iconStyle: { borderColor: muted } });
+      // 数据视图仅供阅读。避免默认编辑器在类别数组中将空值改为零。
+      if (t.feature?.dataView) Object.assign(t.feature.dataView, {
+        readOnly: true, backgroundColor: "#191a25", textColor: "#eee", textareaColor: "#15161f",
+        textareaBorderColor: "#343544", buttonColor: "#6253a7"
+      });
+    }
+    for (const axis of [...(opt.xAxis || []), ...(opt.yAxis || [])]) {
+      axis.name = "";
+      axis.axisTick = { show: false };
+      axis.axisLine = { show: false };
+      axis.splitLine = { show: axis.type !== "category", lineStyle: { type: "dashed", color: "#31323f" } };
+      axis.axisLabel = { color: muted, fontSize: narrow ? 10 : 12, margin: 11, hideOverlap: true };
+    }
+    (opt.dataZoom || []).forEach(z => {
+      if (z.type === "slider") Object.assign(z, {
+        height: 13, bottom: 2, borderColor: "transparent", backgroundColor: "#2a2c39",
+        fillerColor: "#aa96ff35", handleStyle: { color: lilac, borderColor: lilac },
+        showDataShadow: false, textStyle: { color: muted }
+      });
     });
-    const toolboxes = Array.isArray(opt.toolbox) ? opt.toolbox : (opt.toolbox ? [opt.toolbox] : []);
-    toolboxes.forEach((item) => {
-      item.top = "0%";
-      item.right = "0%";
-      delete item.left;
-      item.itemSize = 13;
-      item.itemGap = 9;
-      item.iconStyle = Object.assign(
-        { borderColor: PAPER_DIM, color: "transparent", borderWidth: 1 },
-        item.iconStyle || {}
-      );
-      item.emphasis = Object.assign(
-        { iconStyle: { borderColor: "#e9af59", color: "rgba(233,175,89,.12)" } },
-        item.emphasis || {}
-      );
-    });
+    if (opt.grid) opt.grid = { containLabel: true, top: 50, bottom: opt.dataZoom?.length ? 35 : 10, left: 6, right: 12 };
+  }
 
-    // ECharts 默认的亮蓝 DataZoom 滑块太像通用 BI 模板，统一换成暗房配色。
-    list(opt.dataZoom, []).forEach((item) => {
-      if (item.type !== "slider") return;
-      item.height = 12;
-      item.bottom = "2%";
-      item.borderColor = "rgba(181, 204, 203, 0.12)";
-      item.backgroundColor = "rgba(11, 22, 31, 0.7)";
-      item.fillerColor = "rgba(110, 175, 208, 0.2)";
-      item.handleStyle = { color: "#e9af59", borderColor: "#e9af59" };
-      item.moveHandleStyle = { color: "#f3c579", borderColor: "#f3c579" };
-      item.textStyle = { color: "#768b92", fontFamily: FONT, fontSize: 9 };
-      item.dataBackground = {
-        lineStyle: { color: "rgba(181, 204, 203, 0.25)" },
-        areaStyle: { color: "rgba(181, 204, 203, 0.1)" },
-      };
-      item.selectedDataBackground = {
-        lineStyle: { color: "rgba(110, 175, 208, 0.55)" },
-        areaStyle: { color: "rgba(110, 175, 208, 0.16)" },
-      };
-    });
-
-    if (id === "chart-category") {
-      opt.tooltip.trigger = "axis";
-      opt.tooltip.axisPointer = { type: "shadow", shadowStyle: { color: "rgba(237, 242, 236, 0.04)" } };
-      list(opt.yAxis, []).forEach((axis, index) => {
-        axis.name = "";
-        axis.axisLabel = Object.assign({}, axis.axisLabel || {}, {
-          fontFamily: DISPLAY_FONT,
-          formatter: index === 0 ? (value) => formatCompact(value) : (value) => value + "%",
-        });
-      });
+  function enhance(id, data, narrow) {
+    // 保留服务器的原始配置，跨越窄屏断点、回到完整快照时都从相同数据重绘。
+    const opt = structuredClone(data.option);
+    common(opt, narrow);
+    const [a, b] = opt.series;
+    const x = opt.xAxis?.[0], y = opt.yAxis?.[0], y2 = opt.yAxis?.[1];
+    if (y2) {
+      y2.axisLabel.formatter = "{value}%";
+      y2.splitLine.show = false;
+      y2.splitNumber = 5;
     }
-
-    if (id === "chart-price_review") {
-      // 按主品类共享同一套颜色；图例也跟随 series 的实际颜色。
-      series.forEach((item) => {
-        const color = CATEGORY_COLORS[item.name];
-        if (color) item.itemStyle = Object.assign({}, item.itemStyle || {}, { color });
-      });
-      // 六个品类图例在 1366 宽屏会占满一行，工具箱下移半行，避免和“开放世界”挤在一起。
-      toolboxes.forEach((item) => { item.top = "22px"; });
-      list(opt.xAxis, []).forEach((axis) => { axis.name = ""; });
-      list(opt.yAxis, []).forEach((axis) => { axis.name = ""; });
+    if (id === "category") {
+      opt.grid.top = 63;
+      opt.grid.bottom = 3;
+      y.axisLabel.formatter = compact;
+      x.axisLabel = { ...x.axisLabel, formatter: short, interval: 0, rotate: narrow ? 35 : 0, lineHeight: 15, hideOverlap: false };
+      const filter = data.rows.some(r => r.selected);
+      a.barMaxWidth = 72;
+      a.data = data.rows.map(r => ({
+        value: r[data.metric], itemStyle: { borderRadius: [6, 6, 0, 0],
+          color: vertical("#b29aff", "#7153df"), opacity: filter && !r.selected ? .35 : 1 }
+      }));
+      b.data = data.rows.map(r => ({
+        value: [r.category, r.positive_rate_pct], itemStyle: { opacity: filter && !r.selected ? .55 : 1 }
+      }));
+      b.symbolSize = narrow ? 7 : 10;
+      b.itemStyle = { color: lime, borderColor: "#1c2231", borderWidth: 2 };
+      b.label = { show: true, position: "top", color: lime, fontSize: narrow ? 10 : 12, fontWeight: 650,
+        formatter: p => p.value[1] == null ? "" : pct(p.value[1]),
+        textBorderColor: "#161622", textBorderWidth: 3 };
+      opt.tooltip.formatter = params => {
+        if (!params.length) return "";
+        const r = data.rows[params[0].dataIndex];
+        return "<b>" + escape(r.category) + "</b>　" + r.games + " 款" + (r.games ?
+          "<br>样本好评率　" + pct(r.positive_rate_pct) + "<br>平均在线　" + fmt(r.avg_online) +
+          "<br>在线中位数　" + fmt(r.median_online) + "<br>在线观测　" + r.online_count + " 款" +
+          "<br>头部占比　" + pct(r.share_pct) : "<br>无匹配样本");
+      };
+    }
+    if (id === "price_review") {
+      y.axisLabel.formatter = "{value}%";
+      x.axisLabel.formatter = "¥{value}";
       opt.tooltip.trigger = "item";
-      opt.tooltip.formatter = (params) => {
-        const value = params.data || [];
-        const name = value[3] || params.name;
-        return (
-          "<b>" + escapeHtml(name) + "</b><br/>" +
-          "现价：¥" + escapeHtml(value[0]) + "<br/>" +
-          "好评率：" + escapeHtml(value[1]) + "%<br/>" +
-          "样本评论：" + formatNumber(value[2]) + " 条"
-        );
+      opt.tooltip.formatter = p => {
+        const v = p.data;
+        return "<b>" + escape(v[3]) + "</b><br>" + escape(v[5].join(" / ")) +
+          "<br>现价 ¥" + fmt(v[6]) + "　原价 ¥" + fmt(v[7]) + "<br>好评率 " + pct(v[1]) + " · " + v[2] + " 条评论";
       };
     }
-
-    if (id === "chart-price_box") {
+    if (id === "price_box") {
+      x.axisLabel = { ...x.axisLabel, formatter: short, interval: 0, rotate: narrow ? 35 : 0 };
+      y.axisLabel.formatter = "¥{value}";
+      opt.tooltip.formatter = p => "<b>" + escape(p.name) + "</b>　" + data.counts[p.dataIndex] +
+        " 款<br>" + ["最低", "Q1", "中位价", "Q3", "最高"].map((title, i) =>
+          title + "　¥" + fmt(p.data.value[i])).join("<br>");
+    }
+    if (id === "year_heatmap") {
+      opt.grid = { top: 8, bottom: 54, left: 0, right: 8, containLabel: true };
+      y.axisLabel.formatter = short;
+      y.axisLabel.interval = 0;
+      x.axisLabel.interval = 0;
+      a.itemStyle = { borderColor: "#171821", borderWidth: 3, borderRadius: 6 };
+      a.label = { show: true, fontWeight: 620, fontSize: narrow ? 10 : 12,
+        color: "#fefefe", textBorderWidth: 2, textBorderColor: "#2d284e",
+        formatter: p => fmt(p.value[2]) + (p.value[data.mode === "count" ? 3 : 6] < 3 ? "*" : "") };
       opt.tooltip.trigger = "item";
-      opt.tooltip.formatter = (params) => {
-        const raw = params.data;
-        const value = Array.isArray(raw) ? raw : (raw && raw.value) || [];
-        if (value.length < 5) return escapeHtml(params.name);
-        return (
-          "<b>" + escapeHtml(params.name) + "</b><br/>" +
-          "最低：¥" + escapeHtml(value[0]) + "<br/>" +
-          "Q1：¥" + escapeHtml(value[1]) + "<br/>" +
-          "中位数：¥" + escapeHtml(value[2]) + "<br/>" +
-          "Q3：¥" + escapeHtml(value[3]) + "<br/>" +
-          "最高：¥" + escapeHtml(value[4])
-        );
+      opt.tooltip.formatter = p => {
+        const v = p.value;
+        return escape(y.data[v[1]]) + " · " + x.data[v[0]] + "<br>游戏 " + v[3] + " 款　有在线观测 " +
+          v[6] + " 款<br>在线中位数 " + fmt(v[4]) + "<br>平均好评率 " + pct(v[5]);
       };
-      list(opt.xAxis, []).forEach((axis) => {
-        axis.axisLabel = Object.assign({}, axis.axisLabel || {}, {
-          color: PAPER_DIM,
-          fontFamily: FONT,
-          fontSize: 10,
-        });
-      });
     }
-
-    if (id === "chart-year_heatmap") {
-      const years = ((opt.xAxis && opt.xAxis[0] && opt.xAxis[0].data) || []).slice();
-      const categories = ((opt.yAxis && opt.yAxis[0] && opt.yAxis[0].data) || []).slice();
+    if (id === "trend" || id === "online") {
+      x.axisLabel.formatter = v => id === "trend" ? v.slice(2) : v.slice(5, 16);
+      y.axisLabel.formatter = compact;
+      opt.tooltip.formatter = params => escape(params[0]?.axisValue) + params.map(p => {
+        const v = Array.isArray(p.value) ? p.value[1] : p.value;
+        return "<br>" + p.marker + escape(p.seriesName) + "　" + (p.seriesName === "好评率" ? pct(v) : fmt(v));
+      }).join("");
+    }
+    if (id === "online") {
+      a.lineStyle = { width: 2.5, color: lilac };
+      a.itemStyle = { color: lilac };
+      a.areaStyle = { color: vertical("#9573ff66", "#9573ff02") };
+      y.scale = true;
+      opt.legend[0].show = true;
+      opt.legend[0].data = [a.name];
+    }
+    if (id === "wordcloud") {
+      const colors = [lime, lilac, "#72cdf9", "#ff96b0", "#ffc285", "#e4e5f3"];
+      a.data.forEach((item, i) => { item.textStyle = { color: colors[i % colors.length] }; });
+      Object.assign(a, { width: "98%", height: "96%", sizeRange: [13, narrow ? 37 : 54], rotationRange: [0, 0], gridSize: 7 });
       opt.tooltip.trigger = "item";
-      opt.tooltip.formatter = (params) => {
-        const value = params.value || [];
-        const rate = value[3] == null ? "暂无评论样本" : "平均好评率 " + value[3] + "%";
-        return (
-          "<b>" + escapeHtml(years[value[0]]) + " 年 · " + escapeHtml(categories[value[1]]) + "</b><br/>" +
-          "游戏数：" + formatNumber(value[2]) + " 款<br/>" + rate
-        );
-      };
-      if (series[0]) {
-        // 高样本量格子用浅琥珀/苔绿底，改用深色字，保证 10px 数字仍可读。
-        series[0].data = list(series[0].data, []).map((raw) => {
-          const value = Array.isArray(raw) ? raw : (raw && raw.value) || [];
-          const strong = Number(value[2] || 0) >= 8;
-          return {
-            value,
-            label: { color: strong ? "#0a161d" : PAPER },
-          };
-        });
-        series[0].label = Object.assign({}, series[0].label || {}, {
-          fontFamily: DISPLAY_FONT,
-          fontSize: 10,
-          fontWeight: 600,
-          formatter: (params) => (params.value && params.value[2] ? params.value[2] : ""),
-        });
-      }
-      list(opt.visualMap, []).forEach((item) => {
-        item.textStyle = Object.assign({}, item.textStyle || {}, { color: PAPER_DIM, fontFamily: FONT });
-      });
+      opt.tooltip.formatter = p => escape(p.name) + "　" + fmt(p.value) + " 次";
     }
-
-    if (id === "chart-trend" || id === "chart-online") {
-      opt.tooltip.trigger = "axis";
-      opt.tooltip.valueFormatter = (value) => formatCompact(value);
-      opt.tooltip.axisPointer = {
-        type: "line",
-        lineStyle: { color: "rgba(237, 242, 236, 0.36)" },
-      };
-      list(opt.xAxis, []).forEach((axis) => {
-        axis.axisLabel = Object.assign({}, axis.axisLabel || {}, {
-          color: PAPER_DIM,
-          fontFamily: DISPLAY_FONT,
-        });
-      });
-      list(opt.yAxis, []).forEach((axis) => {
-        axis.name = "";
-        axis.axisLabel = Object.assign({}, axis.axisLabel || {}, { fontFamily: DISPLAY_FONT });
-      });
-      if (id === "chart-trend") {
-        const yAxes = list(opt.yAxis, []);
-        if (yAxes[0]) yAxes[0].axisLabel.formatter = (value) => formatCompact(value);
-        if (yAxes[1]) yAxes[1].axisLabel.formatter = (value) => value + "%";
-      } else {
-        list(opt.yAxis, []).forEach((axis) => {
-          axis.axisLabel.formatter = (value) => formatCompact(value);
-        });
-      }
-    }
-
-    if (id === "chart-wordcloud") {
-      opt.tooltip.trigger = "item";
-      opt.tooltip.formatter = (params) => escapeHtml(params.name) + "：" + formatNumber(params.value) + " 次";
-      if (series[0]) {
-        // pyecharts 会给每个词写一个随机 textStyle.color，这里必须逐项覆盖，
-        // 否则外层 color 调色板不会生效，词云会重新变成彩虹色。
-        series[0].data = list(series[0].data, []).map((item, index) => {
-          const word = Object.assign({}, item);
-          word.textStyle = Object.assign({}, word.textStyle || {}, {
-            color: WORD_COLORS[index % WORD_COLORS.length],
-            fontFamily: FONT,
-            fontWeight: index < 6 ? "600" : "400",
-          });
-          return word;
-        });
-        series[0].sizeRange = [14, 56];
-        series[0].rotationRange = [-15, 15];
-        series[0].rotationStep = 15;
-        series[0].textStyle = Object.assign({ fontFamily: FONT }, series[0].textStyle || {});
-      }
-    }
-
-    // 坐标轴文字和网格线统一由前端再做一层兜底，避免某个新图忘了套主题。
-    function themeAxis(axis) {
-      if (!axis) return;
-      const entries = Array.isArray(axis) ? axis : [axis];
-      entries.forEach((item) => {
-        if (!item || typeof item !== "object") return;
-        item.axisLabel = Object.assign({ fontFamily: FONT, color: PAPER_DIM }, item.axisLabel || {});
-        item.axisLine = Object.assign({ lineStyle: { color: GRID } }, item.axisLine || {});
-      });
-    }
-    themeAxis(opt.xAxis);
-    themeAxis(opt.yAxis);
-
     return opt;
   }
 
-  function render(id, option) {
-    const chart = init(id);
-    if (!chart || !option) return false;
-    chart.setOption(enhance(id, option), true);
-    return true;
+  function clear(id, message) {
+    const box = document.getElementById("box-" + id);
+    layouts.delete(id);
+    instances.get(id)?.clear();
+    const node = box.querySelector(".message");
+    node.textContent = message || "";
+    node.hidden = !message;
+    box.querySelector(".chart").setAttribute("aria-label", message || "");
   }
 
-  function resizeByIds(ids) {
-    ids.forEach((id) => {
-      const chart = instances.get(id);
-      if (chart && !chart.isDisposed()) chart.resize();
-    });
+  function render(id, data) {
+    if (!data.option) return clear(id, data.insight || "无匹配样本");
+    const el = document.getElementById("chart-" + id);
+    el.nextElementSibling.hidden = true;
+    el.setAttribute("aria-label", data.insight);
+    if (!instances.has(id)) instances.set(id, echarts.init(el));
+    const chart = instances.get(id);
+    chart.resize();
+    const narrow = el.clientWidth < 510;
+    layouts.set(id, { data, narrow });
+    chart.setOption(enhance(id, data, narrow), true);
   }
 
-  function resizeAll() {
+  function stream(points) {
+    const chart = instances.get("online");
+    const last = points[points.length - 1];
+    const start = points.length === 1;
+    const patch = {
+      xAxis: [{ data: points.map(p => p.captured_at) }],
+      series: [
+        { name: "全球在线人数", type: "line", data: points.map(p => p.online_users),
+          showSymbol: points.length < 4, symbolSize: 7 },
+        { name: "滚动均值", type: "line", showSymbol: false, data: points.map(p => p.rolling_mean),
+          lineStyle: { color: lime, width: 2 }, itemStyle: { color: lime } }
+      ]
+    };
+    if (start) {
+      patch.legend = [{ show: true, width: "98%", data: ["全球在线人数", "滚动均值"] }];
+      // 播放窗口持续移动，回到完整快照后再开放缩放和还原工具。
+      patch.toolbox = { show: false };
+      patch.dataZoom = [{ disabled: true, start: 0, end: 100 }, { show: false, start: 0, end: 100 }];
+      patch.grid = { bottom: 10 };
+    }
+    chart.setOption(patch);
+    chart.getDom().setAttribute("aria-label", last.captured_at + " 在线 " + fmt(last.online_users) + " 人");
+  }
+
+  function resize() {
     instances.forEach((chart, id) => {
-      const el = document.getElementById(id);
-      if (chart && !chart.isDisposed() && el && el.clientWidth > 0) chart.resize();
+      const width = chart.getDom().clientWidth;
+      if (!width) return;
+      const layout = layouts.get(id);
+      // 在线图保留已经到达的帧和游标。
+      if (layout && id !== "online" && layout.narrow !== (width < 510)) {
+        render(id, layout.data);
+      } else {
+        chart.resize();
+      }
     });
   }
-
-  function disposeAll() {
-    instances.forEach((chart) => {
-      if (chart && !chart.isDisposed()) chart.dispose();
-    });
-    instances.clear();
-  }
-
-  let resizeTimer = null;
+  let timer;
   window.addEventListener("resize", () => {
-    if (resizeTimer) clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(resizeAll, 180);
+    clearTimeout(timer);
+    timer = setTimeout(resize, 120);
   });
-  window.addEventListener("beforeunload", disposeAll);
-
-  return {
-    render,
-    resizeByIds,
-    resizeAll,
-    disposeAll,
-    formatNumber,
-    formatCompact,
-    escapeHtml,
-  };
+  window.addEventListener("pagehide", e => {
+    if (!e.persisted) instances.forEach(chart => chart.dispose());
+  });
+  return { render, clear, stream, resize, fmt, pct, escape };
 })();

@@ -10,30 +10,32 @@ from lxml import html as lhtml
 APPID = 4115450                      # 影之刃零
 LANG = "schinese"
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0"}
-PROXIES = {"http": "http://127.0.0.1:7897", "https": "http://127.0.0.1:7897"}  
 TIMES, INTERVAL = 10, 30             # 在线人数：采样 10 次，间隔 30 秒
-
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s",
-                    handlers=[logging.StreamHandler(),
-                              logging.FileHandler("spider.log", "w", encoding="utf-8")])
 
 
 def get(url, **params):
     """通用请求：UA 伪装 + 1 秒延时 + 异常捕获"""
     time.sleep(1)
-    r = requests.get(url, params=params, headers=UA, proxies=PROXIES, timeout=15)
+    r = requests.get(url, params=params, headers=UA, timeout=15)
     r.raise_for_status()
     return r
 
 
 def fetch_detail():
     d = get("https://store.steampowered.com/api/appdetails", appids=APPID, l=LANG, cc="cn").json()[str(APPID)]["data"]
+    prices = d.get("price_overview") or {}
+    price = prices.get("final_formatted") or None
+    cents = prices.get("final")
+    if d.get("is_free") is True or (type(cents) is int and cents == 0):
+        price = "免费"
+    elif not price and prices.get("currency") == "CNY" and type(cents) is int and cents > 0:
+        price = f"¥ {cents / 100:.2f}"
     detail = {
         "name": d["name"],
         "developer": ", ".join(d["developers"]),
         "publisher": ", ".join(d["publishers"]),
         "release_date": d["release_date"]["date"],
-        "price": d.get("price_overview", {}).get("final_formatted", "免费"),
+        "price": price,
         "genres": ", ".join(g["description"] for g in d["genres"]),
         "description": d["short_description"],
     }
@@ -93,6 +95,8 @@ def fetch_players(times=TIMES, interval=INTERVAL):
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s",
+                        handlers=[logging.StreamHandler(), logging.FileHandler("spider.log", encoding="utf-8")])
     try:
         os.makedirs("data", exist_ok=True)
         json.dump(fetch_detail(), open("data/detail.json", "w", encoding="utf-8"), ensure_ascii=False, indent=2)

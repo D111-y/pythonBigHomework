@@ -1,695 +1,465 @@
-/* 大屏主逻辑：
-   全局筛选 → 当前章节的图表请求 → 状态与叙事渲染。
-   只有当前章节会加载/重绘，切页时复用同一筛选状态。 */
 (() => {
-  const CATEGORY_COLORS = {
-    "卡牌类": "#e1a45b",
-    "沙盒类": "#63ad98",
-    "体育类": "#68a9d2",
-    "动作冒险类": "#c97a68",
-    "Roguelike卡牌构建": "#9f8dc8",
-    "开放世界": "#9cac76",
+  const $ = id => document.getElementById(id);
+  const { fmt, pct, escape: esc } = Charts;
+  const pages = {
+    category: ["Steam 游戏市场洞察", "对比六大品类的玩家口碑、在线热度与头部游戏表现", ["category"]],
+    price: ["定价与玩家评价", "从价格分档与品类差异，看价格和好评率的关系", ["price_review", "price_box"]],
+    time: ["发行年份与热度变化", "对照两轮真实在线观测，区分发行年份与评论日期", ["year_heatmap", "trend"]],
+    wordcloud: ["玩家在讨论什么？", "对比推荐与不推荐的中文评论，找出两组玩家关注的主题", ["wordcloud"]],
+    online: ["全球在线监控", "WebSocket 历史回放 · 2026 年 12 月 3–6 日全站观测，与品类筛选独立", ["online"]],
+    summary: ["研究总结", "从口碑、定价与在线表现提炼选品建议", []]
   };
-
-  const CHAPTERS = {
-    category: {
-      label: "品类",
-      tabId: "tab-category",
-      panelId: "panel-category",
-      charts: [{ id: "category", path: "/api/v1/analysis/category", primary: true }],
-    },
-    price: {
-      label: "价格",
-      tabId: "tab-price",
-      panelId: "panel-price",
-      charts: [
-        { id: "price_review", path: "/api/v1/analysis/price-review", primary: true },
-        { id: "price_box", path: "/api/v1/analysis/price-distribution", primary: false },
-      ],
-    },
-    time: {
-      label: "时间",
-      tabId: "tab-time",
-      panelId: "panel-time",
-      charts: [
-        { id: "trend", path: "/api/v1/analysis/time-trend", primary: true },
-        { id: "year_heatmap", path: "/api/v1/analysis/year-heatmap", primary: false },
-      ],
-    },
-    wordcloud: {
-      label: "口碑",
-      tabId: "tab-wordcloud",
-      panelId: "panel-wordcloud",
-      charts: [{ id: "wordcloud", path: "/api/v1/analysis/word-frequency", primary: true }],
-    },
-    online: {
-      label: "实时",
-      tabId: "tab-online",
-      panelId: "panel-online",
-      charts: [{ id: "online", path: "/api/v1/snapshots/online", primary: true, unfiltered: true }],
-    },
+  const sections = {
+    category: ["leaders", "breakdown", "category-foot", "insight-category", "baseline-note"],
+    price: ["price-axis", "price-n", "bands", "correlations", "paid-stats", "insight-price_review", "insight-price_box",
+      "same-title", "same-note", "same-games", "same-counts", "price-empty"],
+    time: ["wave-window", "paired", "insight-paired", "insight-trend", "year-note", "insight-year_heatmap"],
+    wordcloud: ["insight-wordcloud", "positive-words", "negative-words", "positive-n", "negative-n", "topics", "topics-note"],
+    summary: ["findings"], online: ["stream-kpis", "stream-note", "insight-online"]
   };
-  const TAB_IDS = Object.keys(CHAPTERS);
-
-  const state = {
-    filters: {
-      categories: [],
-      yearFrom: "",
-      yearTo: "",
-      priceBand: "all",
-      batch: "",
-    },
-    ready: false,
-    activeTab: "category",
-    version: 0,
-    viewSeq: 0,
-    summaryController: null,
-    viewController: null,
-    chartVersions: new Map(),
-  };
-
-  const byId = (id) => document.getElementById(id);
-
-  function setStatus(text, kind) {
-    const node = byId("status");
-    if (!node) return;
-    node.textContent = text || "";
-    node.className = "status" + (kind ? " " + kind : "");
+  const tabs = [...document.querySelectorAll("[data-tab]")];
+  const defaults = { metric: "avg_online", basis: "current", mode: "median", sentiment: "all" };
+  let config = { ...defaults }, active, meta, controller, debounce, slow, ready = false;
+  let selected = [];
+  const svg = name => '<svg class="icon" aria-hidden="true"><use href="/static/art/icons.svg#' + name + '"></use></svg>';
+  const art = [
+    "M4 5h12v1h2v2h1v3h1v5h-1v1h-3v-1h-1v-1h-1v-1H6v1H5v1H4v1H1v-1H0v-5h1V8h1V6h2z M4 7v2H2v2h2v2h2v-2h2V9H6V7z M13 10v2h2v-2z M16 7v2h2V7z",
+    "M3 3h14v1h2v10h-2v1h-6v1H9v1H7v1H5v-3H3v-1H1V4h2z M5 7v2h2V7z M9 7v2h2V7z M13 7v2h2V7z",
+    "M3 3h5v1h1v1h2V4h1V3h5v1h2v2h1v4h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-2v1H9v-1H7v-1H6v-1H5v-1H4v-1H3v-1H2v-1H1v-1H0V6h1V4h2z M3 6v3h1V7h2V6z",
+    "M9 1h7l-1 2h-1v2h-1v2h5v2h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1H9v1H8v1H6v-2h1v-3h1v-2H3v-2h1V8h1V6h1V4h1V2h2z"
+  ];
+  const icons = ["cards", "cube", "ball", "sword", "gem", "world"];
+  const indexOf = name => meta.categories.findIndex(c => c.name === name);
+  const color = name => meta.categories[indexOf(name)]?.color || "#b094ff";
+  const signed = v => (v > 0 ? "+" : "") + fmt(v);
+  const coefficient = n => n == null ? "—" : n.toFixed(3);
+  const day = b => b.start.slice(5, 16).replace("-", "/") + "–" + b.end.slice(11, 16);
+  const batch = () => meta.batches.find(b => b.value === $("batch").value);
+  const marker = name => '<i class="dot" style="--c:' + color(name) + '"></i>' + esc(name);
+  const track = (v, c) => '<span class="track"><i style="width:' + (v ?? 0) + '%;background:' + c + '"></i></span>';
+  function table(id, headers, rows) {
+    $(id).innerHTML = rows.length ?
+      '<div class="table-scroll"><table><thead><tr>' + headers.map(h => "<th>" + esc(h) + "</th>").join("") +
+      "</tr></thead><tbody>" + rows.map(cells => '<tr' + (cells.selected ? ' class="selected"' : "") + '>' +
+        cells.map(x => "<td>" + x + "</td>").join("") + "</tr>").join("") + "</tbody></table></div>" :
+      '<div class="empty">暂无匹配样本</div>';
   }
 
-  function nowText() {
-    return new Date().toLocaleTimeString("zh-CN", {
-      hour12: false,
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-    });
+  function metrics(id, cards) {
+    $(id).innerHTML = cards.map(([label, value, note], i) => {
+      const pixel = id === "kpis" ? '<svg class="pixel" viewBox="-3 -2 26 24" aria-hidden="true">' +
+        '<path fill="currentColor" opacity=".35" transform="translate(0 1.3)" d="' + art[i] + '"/>' +
+        '<path fill="currentColor" fill-rule="evenodd" d="' + art[i] + '"/>' +
+        '<path d="M0 1h2v1H0zm19 16h2v2h-2zM18 1h1v2h-1zM-2 14h1v1h-1z" fill="currentColor" opacity=".7"/></svg>' : "";
+      return '<div class="metric"><div class="label">' + esc(label) + '</div><strong>' + esc(value) +
+        '</strong><small title="' + esc(note) + '">' + esc(note) + "</small>" + pixel + "</div>";
+    }).join("");
   }
 
-  function timeFromMeta(value) {
-    if (!value) return nowText();
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return nowText();
-    return date.toLocaleTimeString("zh-CN", {
-      hour12: false,
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-    });
-  }
-
-  function currentParams() {
-    const params = {};
-    if (state.filters.categories.length) params.category_ids = state.filters.categories.join(",");
-    if (state.filters.yearFrom !== "") params.release_year_from = state.filters.yearFrom;
-    if (state.filters.yearTo !== "") params.release_year_to = state.filters.yearTo;
-    if (state.filters.priceBand !== "all") params.price_band = state.filters.priceBand;
-    params.batch_range = state.filters.batch || "wave1";
-    return params;
-  }
-
-  function tabFromHash() {
-    const raw = (window.location.hash || "").replace(/^#/, "");
-    return Object.prototype.hasOwnProperty.call(CHAPTERS, raw) ? raw : "";
-  }
-
-  function setHash(tabId, replace) {
-    const hash = "#" + tabId;
-    if (window.location.hash === hash) return;
-    if (replace && window.history && window.history.replaceState) {
-      window.history.replaceState({ tab: tabId }, "", hash);
-    } else if (window.history && window.history.pushState) {
-      window.history.pushState({ tab: tabId }, "", hash);
-    }
-  }
-
-  /* --------------------------------------------------------------- 元信息 */
-  async function loadMeta() {
-    const body = await API.get("/api/v1/meta/categories");
-    const meta = body.data || {};
-    renderCategoryChips(meta.categories || []);
-    renderYearSelects(meta.year_range || {});
-    renderPriceBands(meta.price_bands || []);
-    renderBatches(meta.batches || []);
-
-    const batch = (meta.batches || []).find((item) => item.value === state.filters.batch);
-    if (byId("meta-batch")) {
-      byId("meta-batch").textContent = batch ? batch.label : (body.meta.batch_id || "—");
-    }
-    if (byId("meta-rule")) byId("meta-rule").textContent = body.meta.rule_version || "—";
-    state.ready = true;
-  }
-
-  function renderCategoryChips(categories) {
-    const box = byId("category-chips");
-    if (!box) return;
-    box.textContent = "";
-    categories.forEach((item) => {
-      const chip = document.createElement("button");
-      chip.type = "button";
-      chip.className = "chip";
-      chip.dataset.category = item.category_id;
-      chip.style.setProperty("--cat-color", CATEGORY_COLORS[item.category_id] || "#a5b6b7");
-      chip.setAttribute("aria-pressed", "false");
-
-      const dot = document.createElement("span");
-      dot.className = "chip__dot";
-      dot.setAttribute("aria-hidden", "true");
-      const name = document.createElement("span");
-      name.textContent = item.name;
-      const count = document.createElement("span");
-      count.className = "chip__count";
-      count.textContent = item.game_count;
-      count.title = item.game_count + " 款样本";
-
-      chip.append(dot, name, count);
-      chip.addEventListener("click", () => {
-        const value = chip.dataset.category;
-        const selected = state.filters.categories.includes(value);
-        if (selected) {
-          state.filters.categories = state.filters.categories.filter((c) => c !== value);
-          chip.setAttribute("aria-pressed", "false");
-        } else {
-          state.filters.categories = state.filters.categories.concat(value);
-          chip.setAttribute("aria-pressed", "true");
-        }
-        scheduleRefresh();
-      });
-      box.appendChild(chip);
-    });
-  }
-
-  function renderYearSelects(range) {
-    const from = byId("year-from");
-    const to = byId("year-to");
-    if (!from || !to) return;
-    const years = [];
-    if (range.from && range.to) {
-      for (let y = range.from; y <= range.to; y += 1) years.push(y);
-    }
-    years.reverse();
-    [from, to].forEach((select) => {
-      select.textContent = "";
-      const any = document.createElement("option");
-      any.value = "";
-      any.textContent = "不限";
-      select.appendChild(any);
-      years.forEach((y) => {
-        const option = document.createElement("option");
-        option.value = String(y);
-        option.textContent = y + " 年";
-        select.appendChild(option);
-      });
-    });
-    from.value = state.filters.yearFrom;
-    to.value = state.filters.yearTo;
-    from.addEventListener("change", () => {
-      state.filters.yearFrom = from.value;
-      scheduleRefresh();
-    });
-    to.addEventListener("change", () => {
-      state.filters.yearTo = to.value;
-      scheduleRefresh();
-    });
-  }
-
-  function renderPriceBands(bands) {
-    const select = byId("price-band");
-    if (!select) return;
-    select.textContent = "";
-    bands.forEach((band) => {
-      const option = document.createElement("option");
-      option.value = band.value;
-      option.textContent = band.label;
-      select.appendChild(option);
-    });
-    select.value = state.filters.priceBand;
-    select.addEventListener("change", () => {
-      state.filters.priceBand = select.value;
-      scheduleRefresh();
-    });
-  }
-
-  function renderBatches(batches) {
-    const select = byId("batch");
-    if (!select) return;
-    select.textContent = "";
-    batches.forEach((batch) => {
-      const option = document.createElement("option");
-      option.value = batch.value;
-      option.textContent = batch.label;
-      select.appendChild(option);
-    });
-    if (!state.filters.batch && batches.length) state.filters.batch = batches[0].value;
-    select.value = state.filters.batch || (batches[0] && batches[0].value) || "";
-    select.addEventListener("change", () => {
-      state.filters.batch = select.value;
-      scheduleRefresh();
-    });
-  }
-
-  /* ------------------------------------------------------------------ KPI */
-  function renderKpis(kpi) {
-    const box = byId("kpis");
-    if (!box) return;
-    const items = [
-      {
-        label: "样本游戏",
-        value: Charts.formatNumber(kpi.games_count),
-        unit: "款",
-        sub: kpi.valid_price_games != null ? "其中 " + kpi.valid_price_games + " 款有现价可分析" : "",
-      },
-      {
-        label: "样本评论",
-        value: Charts.formatNumber(kpi.reviews_count),
-        unit: "条",
-        sub: "去重后 · 当前筛选范围",
-      },
-      {
-        label: "样本综合好评率",
-        value: kpi.positive_rate_pct == null ? "—" : kpi.positive_rate_pct + "%",
-        unit: "",
-        sub: "按评论数加权",
-      },
-      {
-        label: "样本游戏在线峰值",
-        value: Charts.formatCompact(kpi.peak_online),
-        unit: "",
-        sub: kpi.peak_online_game ? kpi.peak_online_game + " · 单时点人数" : "当前范围暂无在线数据",
-      },
-    ];
-    box.textContent = "";
-    items.forEach((item, index) => {
-      const card = document.createElement("article");
-      card.className = "kpi";
-
-      const number = document.createElement("span");
-      number.className = "kpi__index";
-      number.setAttribute("aria-hidden", "true");
-      number.textContent = String(index + 1).padStart(2, "0");
-
-      const body = document.createElement("div");
-      body.className = "kpi__body";
-
-      const label = document.createElement("div");
-      label.className = "kpi__label";
-      label.textContent = item.label;
-
-      const value = document.createElement("div");
-      value.className = "kpi__value";
-      value.textContent = item.value;
-      if (item.unit) {
-        const unit = document.createElement("small");
-        unit.textContent = item.unit;
-        value.appendChild(unit);
-      }
-
-      const sub = document.createElement("div");
-      sub.className = "kpi__sub";
-      sub.textContent = item.sub || "";
-
-      body.append(label, value, sub);
-      card.append(number, body);
-      box.appendChild(card);
-    });
-  }
-
-  async function loadSummary(signal) {
-    const body = await API.get("/api/v1/dashboard/summary", currentParams(), signal);
-    if (signal.aborted) return true;
-    renderKpis(body.data || {});
-    if (byId("meta-time")) {
-      byId("meta-time").textContent = timeFromMeta(body.meta && body.meta.generated_at);
-    }
-    return true;
-  }
-
-  /* --------------------------------------------------------------- 图表状态 */
-  function setCardState(id, kind) {
-    const card = document.querySelector('[data-chart="' + id + '"]');
-    if (!card) return;
-    card.classList.remove("is-loading", "is-empty", "is-error");
-    if (kind && kind !== "none") card.classList.add("is-" + kind);
-    card.setAttribute("aria-busy", kind === "loading" ? "true" : "false");
-  }
-
-  function setStoryBusy(id, busy) {
-    const panel = document.querySelector('[data-story="' + id + '"]');
-    if (!panel) return;
-    panel.classList.toggle("is-loading", Boolean(busy));
-    panel.setAttribute("aria-busy", busy ? "true" : "false");
-  }
-
-  function isPrimary(id) {
-    return TAB_IDS.some((tabId) =>
-      CHAPTERS[tabId].charts.some((chart) => chart.id === id && chart.primary)
-    );
-  }
-
-  function renderEvidence(listNode, evidence) {
-    if (!listNode) return;
-    listNode.textContent = "";
-    (evidence || []).forEach((item) => {
-      const wrapper = document.createElement("div");
-      wrapper.className = "evidence-item";
-
-      const dt = document.createElement("dt");
-      dt.textContent = item.label || "";
-
-      const dd = document.createElement("dd");
-      const value = document.createElement("strong");
-      value.className = "evidence-value";
-      value.textContent = item.value == null || item.value === "" ? "—" : String(item.value);
-      if (value.textContent.length >= 9) value.classList.add("is-long");
-      dd.appendChild(value);
-
-      if (item.note) {
-        const note = document.createElement("span");
-        note.className = "evidence-note";
-        note.textContent = item.note;
-        dd.appendChild(note);
-      }
-
-      wrapper.append(dt, dd);
-      listNode.appendChild(wrapper);
-    });
-  }
-
-  function renderWordLedger(words) {
-    const listNode = byId("word-ledger");
-    if (!listNode) return;
-    const wrap = listNode.closest(".word-ledger-wrap");
-    listNode.textContent = "";
-    const top = (words || []).slice(0, 5);
-    if (!top.length) {
-      if (wrap) wrap.hidden = true;
-      return;
-    }
-    if (wrap) wrap.hidden = false;
-    const max = Math.max(...top.map((item) => Number(item[1]) || 0), 1);
-    top.forEach((item, index) => {
-      const row = document.createElement("li");
-      row.className = "word-ledger__row";
-
-      const rank = document.createElement("span");
-      rank.className = "word-ledger__rank";
-      rank.textContent = String(index + 1).padStart(2, "0");
-
-      const term = document.createElement("span");
-      term.className = "word-ledger__term";
-      term.textContent = item[0];
-      term.style.setProperty("--bar-width", Math.max(4, (Number(item[1]) / max) * 100).toFixed(1) + "%");
-
-      const count = document.createElement("span");
-      count.className = "word-ledger__count";
-      count.textContent = Charts.formatNumber(item[1]);
-
-      row.append(rank, term, count);
-      listNode.appendChild(row);
-    });
-  }
-
-  function renderChartCopy(id, data, options) {
-    const isEmpty = Boolean(options && options.empty);
-    const story = data.story || null;
-    const headline = byId("headline-" + id);
-    const summary = byId("insight-" + id);
-    const evidenceNode = byId("evidence-" + id);
-    const caveat = byId("caveat-" + id);
-
-    if (headline) {
-      headline.textContent = isEmpty
-        ? (story && story.headline) || "当前筛选下样本不足"
-        : (story && story.headline) || "当前筛选下的观察";
-    }
-    if (summary) {
-      summary.textContent = data.insight || (isEmpty
-        ? "当前筛选条件下没有足够的数据，试试放宽筛选。"
-        : "暂无补充说明。");
-    }
-    if (evidenceNode) renderEvidence(evidenceNode, story && story.evidence);
-    if (caveat) {
-      caveat.textContent = (story && story.caveat) || (isEmpty
-        ? "放宽筛选条件后再看。"
-        : "口径说明暂缺；请以数据字典和报告为准。");
-    }
-    if (id === "wordcloud") renderWordLedger(data.words || []);
-
-    const chartNode = byId("chart-" + id);
-    if (chartNode) {
-      const titleNode = byId("viz-title-" + id);
-      const title = titleNode ? titleNode.textContent : "";
-      chartNode.setAttribute(
-        "aria-label",
-        [
-          title,
-          story && story.headline,
-          data.insight,
-          "悬停图中数据点可查看具体数值。",
-        ].filter(Boolean).join("。")
-      );
-    }
-  }
-
-  function renderChartError(id, error) {
-    const message = error && error.message ? error.message : "请稍后重试。";
-    const headline = byId("headline-" + id);
-    const summary = byId("insight-" + id);
-    if (!isPrimary(id)) {
-      if (summary) summary.textContent = "加载失败：" + message + " 请调整筛选后重试。";
-      if (id === "wordcloud") renderWordLedger([]);
-      return;
-    }
-    if (headline) headline.textContent = "主证据暂时加载失败";
-    if (summary) summary.textContent = "未能取得当前筛选下的结果：" + message;
-    const evidenceNode = byId("evidence-" + id);
-    if (evidenceNode) evidenceNode.textContent = "";
-    const caveat = byId("caveat-" + id);
-    if (caveat) caveat.textContent = "证据未就绪时不显示结论，避免把缺失数据误读成市场信号。";
-    if (id === "wordcloud") renderWordLedger([]);
-  }
-
-  async function loadChart(config, version, signal) {
-    const id = config.id;
-    setCardState(id, "loading");
-    setStoryBusy(id, true);
-    if (!isPrimary(id)) {
-      const caption = byId("insight-" + id);
-      if (caption) caption.textContent = "加载中…";
-    }
-
-    try {
-      const params = config.unfiltered ? {} : currentParams();
-      const body = await API.get(config.path, params, signal);
-      if (signal.aborted) return false;
-      const data = body.data || {};
-
-      if (data.empty || !data.option) {
-        setCardState(id, "empty");
-        renderChartCopy(id, data, { empty: true });
-        state.chartVersions.set(id, version);
-        return true;
-      }
-
-      const rendered = Charts.render("chart-" + id, data.option);
-      if (!rendered) throw new Error("图表容器未初始化");
-      setCardState(id, "none");
-      renderChartCopy(id, data, { empty: false });
-      state.chartVersions.set(id, version);
-      return true;
-    } catch (error) {
-      if (signal.aborted || (error && error.name === "AbortError")) return false;
-      setCardState(id, "error");
-      renderChartError(id, error);
-      return false;
-    } finally {
-      if (!signal.aborted) setStoryBusy(id, false);
-    }
-  }
-
-  /* --------------------------------------------------------------- 章节切换 */
-  function syncTabUi(tabId, animate) {
-    TAB_IDS.forEach((id) => {
-      const chapter = CHAPTERS[id];
-      const selected = id === tabId;
-      const tab = byId(chapter.tabId);
-      const panel = byId(chapter.panelId);
-      if (tab) {
-        tab.setAttribute("aria-selected", selected ? "true" : "false");
-        tab.tabIndex = selected ? 0 : -1;
-      }
-      if (panel) {
-        panel.hidden = !selected;
-        panel.classList.remove("is-entering");
-        if (selected && animate) {
-          void panel.offsetWidth;
-          panel.classList.add("is-entering");
-        }
-      }
-    });
-    const chapter = CHAPTERS[tabId];
-    document.title = chapter.label + " · Steam 六品类选品调研";
-  }
-
-  function switchTab(tabId, options) {
-    const opts = options || {};
-    const nextId = Object.prototype.hasOwnProperty.call(CHAPTERS, tabId) ? tabId : "category";
-    const changed = nextId !== state.activeTab || Boolean(opts.initial);
-    state.activeTab = nextId;
-    syncTabUi(nextId, changed && !opts.noAnimation);
-
-    if (!opts.fromHistory) setHash(nextId, Boolean(opts.initial));
-
-    // 离开旧章节后取消旧请求，避免旧响应覆盖新章节。
-    if (state.viewController) state.viewController.abort();
-    const seq = ++state.viewSeq;
-    const chapter = CHAPTERS[nextId];
-    const ids = chapter.charts.map((chart) => chart.id);
-    const stale = chapter.charts.filter((chart) => state.chartVersions.get(chart.id) !== state.version);
-
-    if (!stale.length) {
-      window.requestAnimationFrame(() => Charts.resizeByIds(ids));
-      return;
-    }
-
-    const controller = new AbortController();
-    state.viewController = controller;
-    const version = state.version;
-    setStatus("载入" + chapter.label + "页…", "is-busy");
-    Promise.allSettled(
-      stale.map((chart) => loadChart(chart, version, controller.signal))
-    ).then((results) => {
-      if (controller.signal.aborted || seq !== state.viewSeq) return;
-      window.requestAnimationFrame(() => Charts.resizeByIds(ids));
-      const failed = results.filter((result) =>
-        result.status === "rejected" || result.value === false
-      ).length;
-      if (failed) setStatus("部分请求失败（" + failed + "）", "is-error");
-      else setStatus("已更新 " + nowText(), "is-ok");
-    });
-  }
-
-  /* --------------------------------------------------------------- 全局刷新 */
-  async function refreshFilters() {
-    if (!state.ready) return;
-
-    if (state.summaryController) state.summaryController.abort();
-    if (state.viewController) state.viewController.abort();
-    state.version += 1;
-    const version = state.version;
-    const seq = ++state.viewSeq;
-
-    const summaryController = new AbortController();
-    const viewController = new AbortController();
-    state.summaryController = summaryController;
-    state.viewController = viewController;
-
-    const chapter = CHAPTERS[state.activeTab];
-    const ids = chapter.charts.map((chart) => chart.id);
-    setStatus("正在按当前筛选重算…", "is-busy");
-
-    const results = await Promise.allSettled([
-      loadSummary(summaryController.signal),
-      ...chapter.charts.map((chart) => loadChart(chart, version, viewController.signal)),
+  function renderKpis(k) {
+    metrics("kpis", [
+      ["样本游戏", fmt(k?.games_count), k ? fmt(k.valid_price_games) + " 款有价格信息" : ""],
+      ["样本评论", fmt(k?.reviews_count), k ? "每款最近 100 条" : ""],
+      ["综合好评率", pct(k?.positive_rate_pct), k ? fmt(k.positive_count) + " 条好评" : ""],
+      ["单款最高在线", fmt(k?.peak_online), k ? k.peak_online_game || "暂无在线观测" : ""]
     ]);
-    if (viewController.signal.aborted || seq !== state.viewSeq) return;
-
-    window.requestAnimationFrame(() => Charts.resizeByIds(ids));
-    const failed = results.filter((result) =>
-      result.status === "rejected" || result.value === false
-    ).length;
-    if (failed) setStatus("部分请求失败（" + failed + "）", "is-error");
-    else setStatus("已更新 " + nowText(), "is-ok");
   }
 
-  let refreshTimer = null;
-  function scheduleRefresh() {
-    if (refreshTimer) clearTimeout(refreshTimer);
-    refreshTimer = setTimeout(() => {
-      refreshTimer = null;
-      refreshFilters();
-    }, 260);
+  function overview(d) {
+    $("baseline-note").textContent = "六品类基准 · " + batch().label + (selected.length ? " · 仅高亮所选品类，保留其他品类作参照" : " · 柱形看在线人数，圆点看好评率");
+    $("insight-category").textContent = d.empty ? "" : d.insight;
+    Charts.render("category", d);
+    const sorted = [...d.rows].sort((a, b) => (b.share_pct ?? -1) - (a.share_pct ?? -1));
+    $("leaders").innerHTML = sorted.map(r => {
+      const c = color(r.category);
+      return '<div class="leader' + (selected.length && !r.selected ? " off" : "") +
+        '"><span class="avatar" style="--c:' + c + '">' + svg(icons[indexOf(r.category)]) +
+        '</span><div class="game"><b>' + esc(r.category) + '</b><small title="' + esc(r.leader) + '">' +
+        esc(r.leader || "暂无观测") + '</small></div><div class="val">' + pct(r.share_pct) +
+        track(r.share_pct, c) + '</div></div>';
+    }).join("");
+    table("breakdown", ["游戏品类", "游戏数", "评论数", "好评率", "有在线数据", "平均在线", "在线中位数", "单款最高", "头部占比"],
+      d.rows.map(r => Object.assign([marker(r.category), r.games, fmt(r.reviews), pct(r.positive_rate_pct), r.online_count,
+        fmt(r.avg_online), fmt(r.median_online), fmt(r.leader_online), pct(r.share_pct)], { selected: r.selected })));
+    $("category-foot").textContent = d.story.caveat + " 本轮采样于 " + day(batch()) + "（北京时间）。";
   }
 
-  function bindReset() {
-    const button = byId("reset");
-    if (!button) return;
-    button.addEventListener("click", () => {
-      state.filters.categories = [];
-      state.filters.yearFrom = "";
-      state.filters.yearTo = "";
-      state.filters.priceBand = "all";
-      document.querySelectorAll(".chip[data-category]").forEach((chip) =>
-        chip.setAttribute("aria-pressed", "false")
-      );
-      ["year-from", "year-to", "price-band"].forEach((id) => {
-        const node = byId(id);
-        if (node) node.value = id === "price-band" ? "all" : "";
-      });
-      setStatus("已重置筛选", "is-busy");
-      scheduleRefresh();
-    });
+  function priceLayout(mode) {
+    $("price-empty").hidden = mode !== "empty";
+    document.querySelectorAll("[data-same-price]").forEach(node => { node.hidden = mode !== "same"; });
+    document.querySelectorAll("[data-varied-price]").forEach(node => { node.hidden = mode !== "varied"; });
   }
 
-  function bindTabs() {
-    TAB_IDS.forEach((tabId) => {
-      const tab = byId(CHAPTERS[tabId].tabId);
-      if (!tab) return;
-      tab.addEventListener("click", () => {
-        if (state.activeTab !== tabId) switchTab(tabId);
-      });
-    });
+  function samePrice(d) {
+    $("same-title").textContent = d.uniform_price === 0 ? "免费游戏口碑" : "同价游戏口碑";
+    $("same-note").textContent = d.insight;
+    const games = d.option.series.flatMap(s => s.data).sort((a, b) => b[1] - a[1]);
+    table("same-games", ["游戏名称", "全部标签", "样本评论", "好评率"], games.map(v =>
+      [esc(v[3]), esc(v[5].join(" / ")), fmt(v[2]), pct(v[1])]));
+    const max = Math.max(1, ...d.correlations.map(r => r.count));
+    $("same-counts").innerHTML = d.correlations.map(r =>
+      '<div><div class="band-label"><span>' + esc(r.category) + '　<small>' + r.count + " 款</small></span><b>" +
+      pct(r.rate) + "</b></div>" + track(100 * r.count / max, color(r.category)) + "</div>").join("");
+  }
 
-    const tablist = document.querySelector('[role="tablist"]');
-    if (!tablist) return;
-    tablist.addEventListener("keydown", (event) => {
-      const current = event.target.closest('[role="tab"]');
-      if (!current) return;
-      const keys = ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp", "Home", "End"];
-      if (!keys.includes(event.key)) return;
-      event.preventDefault();
-      let index = TAB_IDS.indexOf(current.dataset.tab);
-      if (event.key === "ArrowRight" || event.key === "ArrowDown") index = (index + 1) % TAB_IDS.length;
-      if (event.key === "ArrowLeft" || event.key === "ArrowUp") index = (index - 1 + TAB_IDS.length) % TAB_IDS.length;
-      if (event.key === "Home") index = 0;
-      if (event.key === "End") index = TAB_IDS.length - 1;
-      const nextId = TAB_IDS[index];
-      switchTab(nextId);
-      const nextTab = byId(CHAPTERS[nextId].tabId);
-      if (nextTab) nextTab.focus();
-    });
+  function prices(d, box) {
+    const mode = d.empty ? "empty" : d.uniform_price != null ? "same" : "varied";
+    priceLayout(mode);
+    if (mode === "empty") {
+      $("price-empty").textContent = d.insight + ($("paid").checked ? "可取消“仅分析付费游戏”或调整筛选。" : "");
+      return;
+    }
+    if (mode === "same") return samePrice(d);
+    $("price-axis").textContent = "横轴为" + d.x_name + "（元），纵轴为好评率。每点一款游戏，悬停可查看全部品类。";
+    $("price-n").textContent = d.count + " 款有效样本";
+    $("insight-price_review").textContent = d.empty ? "" : d.insight;
+    $("insight-price_box").textContent = box.empty ? "" : box.insight;
+    Charts.render("price_review", d);
+    Charts.render("price_box", box);
+    $("bands").innerHTML = d.bands.map(b =>
+      '<div><div class="band-label"><span>' + esc(b.label) + '　<small>' + b.count + " 款</small></span><b>" +
+      pct(b.rate) + "</b></div>" + track(b.rate, "var(--purple)") + "</div>").join("");
+    $("paid-stats").textContent = !d.count ? "没有符合条件的价格样本。" :
+      "其中 " + d.discounted + " 款有折扣。" + (d.paid_r == null ? "付费样本不足或数值无变化。" :
+        "仅看付费游戏，r = " + coefficient(d.paid_r) + "。");
+    table("correlations", ["品类", "有效款数", "Pearson r"], d.correlations.map(r => [
+      marker(r.category), r.count, coefficient(r.r)
+    ]));
+  }
 
-    const handleHistory = () => {
-      const fromHash = tabFromHash();
-      if (fromHash && fromHash !== state.activeTab) {
-        switchTab(fromHash, { fromHistory: true });
+  function timeline(compare, heat, trend) {
+    $("wave-window").textContent = "北京时间　" + compare.waves.map((w, i) => "第 " + (i + 1) + " 轮　" + day(w)).join("　　 ");
+    const rows = [...compare.rows];
+    if (rows.length > 1) rows.push(compare.overall);
+    table("paired", ["品类", "配对款数", "首轮在线中位数", "次轮在线中位数", "逐款差值中位数", "上升", "下降", "持平"],
+      rows.map(r => [r.category ? marker(r.category) : "<b>合计（去重）</b>", r.count, fmt(r.first), fmt(r.second),
+        '<b class="' + (r.delta > 0 ? "pos" : r.delta < 0 ? "neg" : "") + '">' + signed(r.delta) + "</b>",
+        r.increased, r.decreased, r.unchanged]));
+    $("insight-paired").textContent = compare.insight + (compare.paired ?
+      " 先按游戏计算次轮减首轮，再取中位数。采集时段不同，无法推断长期趋势。" : "");
+    $("year-note").textContent = heat.mode === "median" ? batch().label + " · 每格为该组游戏的在线人数中位数" : "每格为该发行组的样本游戏数";
+    $("insight-year_heatmap").textContent = heat.empty ? "" : heat.insight;
+    $("insight-trend").textContent = trend.empty ? "" : trend.insight;
+    Charts.render("year_heatmap", heat);
+    Charts.render("trend", trend);
+  }
+
+  function words(d) {
+    Charts.render("wordcloud", d);
+    $("insight-wordcloud").textContent = d.empty ? "" : d.insight;
+    const max = Math.max(...d.topics.flatMap(t => [t.positive, t.negative]), 1);
+    const ceiling = Math.ceil(max / 5) * 5;
+    const bar = (rate, color) => track((rate || 0) * 100 / ceiling, color);
+    const good = d.groups.positive.count, bad = d.groups.negative.count;
+    $("topics").innerHTML = d.topics.length ?
+      '<div class="topic-head"><span class="pos">好评 · ' + fmt(good) + ' 条</span><span class="neg">差评 · ' + fmt(bad) + ' 条</span></div>' +
+      d.topics.map(t => '<div class="topic"><span>' + pct(t.positive) + '</span>' + bar(t.positive, "var(--lime)") +
+        '<b>' + esc(t.term) + '</b>' + bar(t.negative, "var(--rose)") + '<span>' + pct(t.negative) + '</span></div>').join("") :
+      '<div class="empty">当前筛选下没有有效简中评论</div>';
+    $("topics-note").textContent = !d.topics.length ? "" :
+      "两侧刻度均为 0–" + ceiling + "%。提及某个词不能说明玩家对它的态度。" +
+      (Math.min(good, bad) < 20 ? "至少一组少于 20 条，请谨慎比较。" : "");
+    for (const key of ["positive", "negative"]) {
+      const g = d.groups[key];
+      $(key + "-n").textContent = fmt(g.count) + " 条";
+      table(key + "-words", ["关键词", "出现次数", "提及评论数", "覆盖率"],
+        g.terms.map(t => [esc(t.term), fmt(t.mentions), fmt(t.reviews), pct(t.coverage_pct)]));
+    }
+  }
+
+  let history, frames = [], playing = false, lastAlert;
+  function fullSnapshot() {
+    replay.reset();
+    frames = [];
+    lastAlert = "";
+    const v = history.values, timestamps = history.labels;
+    const peak = Math.max(...v), low = Math.min(...v);
+    metrics("stream-kpis", [
+      ["观测点", v.length, "间隔 30 分钟"], ["最高在线", fmt(peak), timestamps[v.indexOf(peak)]],
+      ["最低在线", fmt(low), timestamps[v.indexOf(low)]], ["末次在线", fmt(v.at(-1)), timestamps.at(-1)]
+    ]);
+    $("insight-online").textContent = history.insight;
+    $("stream-note").textContent = timestamps[0] + " 至 " + timestamps.at(-1) + " · 北京时间";
+    $("start").disabled = false;
+    $("rewind").disabled = false;
+    Charts.render("online", history);
+  }
+
+  const replay = SteamReplay.create({
+    onState(state) {
+      playing = ["playing", "connecting", "reconnecting"].includes(state);
+      $("start").textContent = playing ? "暂停回放" :
+        ({ paused: "继续回放", ended: "重新播放", error: "重试连接" }[state] || "开始回放");
+      $("stream-state").textContent = {
+        idle: "完整快照", connecting: "连接中", playing: "回放中", paused: "已暂停",
+        reconnecting: "连接中断，自动重连中", ended: "回放结束", error: "连接失败"
+      }[state];
+    },
+    onPoint(p) {
+      if (p.seq === 1) {
+        frames = [];
+        lastAlert = "";
       }
+      frames.push(p);
+      if (frames.length > 32) frames.shift();
+      Charts.stream(frames);
+      metrics("stream-kpis", [
+        ["回放进度", p.seq + " / " + p.total, "每秒 1 个观测点"],
+        ["同时在线", fmt(p.online_users), p.captured_at],
+        ["滚动均值", fmt(p.rolling_mean), "最近 " + Math.min(6, p.seq) + " 个观测点"],
+        ["相邻点变化", p.change_pct == null ? "—" : signed(p.change_pct) + "%", p.alert ? "触发波动提醒" : "阈值 ±" + p.alert_threshold_pct + "%"]
+      ]);
+      if (p.alert) lastAlert = "最近提醒　" + p.captured_at + "　半小时变化 " + signed(p.change_pct) + "%";
+      $("stream-note").textContent = "当前展示最近 " + frames.length + " 个观测点 · 北京时间";
+      $("insight-online").textContent = lastAlert || "回放至今没有触发波动提醒。";
+    }
+  });
+  $("start").onclick = () => playing ? replay.pause() : replay.start();
+  $("rewind").onclick = () => { if (history) fullSnapshot(); };
+
+  function findings(c, p, t) {
+    const head = [...c.rows].sort((a, b) => b.share_pct - a.share_pct)[0];
+    const average = [...c.rows].sort((a, b) => b.avg_online - a.avg_online)[0];
+    const median = [...c.rows].sort((a, b) => b.median_online - a.median_online)[0];
+    const best = [...p.bands].sort((a, b) => b.rate - a.rate)[0];
+    const items = [
+      ["category", "01　品类选择", average.category + "均值领先，" + median.category + "中位数更高",
+        head.category + "中，" + head.leader + " 一款占在线总人数的 " + pct(head.share_pct) +
+        "。选择竞品时，先比较体量相近的作品，避免被头部游戏拉高的均值误导。"],
+      ["price", "02　价格策略", "价格和好评率的线性关联较弱",
+        p.count + " 款游戏的相关系数为 " + coefficient(p.r) + "。样本中「" + best.label + "」组平均好评率最高，达到 " +
+        pct(best.rate) + "。定价前还要比较同类产品的原价和折扣，无法从相关性推断调价效果。"],
+      ["time", "03　时间变化", t.paired ? "逐款在线人数变化中位数 " + signed(t.overall.delta) + " 人" : "还需要第二轮观测",
+        t.insight + (t.paired ? " 第二轮晚约三小时，无法判断长期趋势。" : "") +
+        "建议固定每周同一天、同一时段，持续追踪同一批游戏。"]
+    ];
+    $("findings").innerHTML = items.map(([id, label, title, text]) =>
+      '<div class="finding"><h3>' + esc(label) + "</h3><strong>" + esc(title) + "</strong><p>" + esc(text) +
+      '</p><button data-jump="' + id + '">查看完整分析　→</button></div>').join("");
+  }
+
+  function feedback(message = "", error = false) {
+    $("feedback").hidden = !message;
+    $("feedback").classList.toggle("error", error);
+    $("status").textContent = message;
+    $("retry").hidden = !error;
+  }
+
+  function parameters() {
+    return {
+      category_ids: selected.join(","), release_year_from: $("year-from").value,
+      release_year_to: $("year-to").value, price_band: $("price-band").value, batch_range: batch().value
     };
-    window.addEventListener("hashchange", handleHistory);
-    window.addEventListener("popstate", handleHistory);
   }
 
-  async function bootstrap() {
-    if (!window.echarts) {
-      setStatus("ECharts 未加载，请检查 static/vendor 目录", "is-error");
+  function invalidate() {
+    controller?.abort();
+    clearTimeout(debounce);
+    clearTimeout(slow);
+    feedback();
+  }
+
+  function resetView(message) {
+    if (active === "price") priceLayout("varied");
+    for (const id of pages[active][2]) Charts.clear(id, message);
+    for (const id of sections[active]) $(id).textContent = "";
+    if (active === "online") {
+      $("start").disabled = $("rewind").disabled = true;
+      $("stream-state").textContent = "完整快照";
+    }
+    if (!$("samples").hidden) renderKpis(null);
+  }
+
+  function refresh(delay = 0) {
+    invalidate();
+    const params = active === "summary" || active === "online" ? {} : parameters();
+    if (params.release_year_from && params.release_year_to && params.release_year_from > params.release_year_to) {
+      resetView("请调整发行年份");
+      feedback("起始年份不能晚于结束年份");
       return;
     }
+    if (active === "online" && history) {
+      Charts.resize();
+      return;
+    }
+    resetView("正在载入数据…");
+    debounce = setTimeout(() => load(params), delay);
+  }
+
+  async function load(params) {
+    controller = new AbortController();
+    const { signal } = controller;
+    const get = (path, extra = {}) => API.get("/api/v1/" + path, { ...params, ...extra }, signal).then(r => r.data);
+    const analysis = (path, extra) => get("analysis/" + path, extra);
+    const price = { basis: config.basis, paid_only: $("paid").checked ? 1 : 0 };
+    const jobs = {
+      category: () => [overview, analysis("category", { metric: config.metric })],
+      price: () => [prices, analysis("price-review", price), analysis("price-distribution", price)],
+      time: () => [timeline, analysis("comparison"), analysis("year-heatmap", { mode: config.mode }), analysis("time-trend")],
+      wordcloud: () => [words, analysis("word-frequency", { sentiment: config.sentiment })],
+      online: () => [d => { history = d; fullSnapshot(); }, get("snapshots/online")],
+      summary: () => [findings, analysis("category"), analysis("price-review"), analysis("comparison")]
+    };
+    slow = setTimeout(() => feedback(active === "wordcloud" ? "首次分词需要几秒，正在处理简体中文评论…" : "数据加载时间较长，请稍候…"), 1000);
+    const timeout = setTimeout(() => { if (!signal.aborted) controller.abort("timeout"); }, 20000);
     try {
-      await loadMeta();
-    } catch (error) {
-      setStatus("元信息加载失败：" + (error.message || "请检查服务"), "is-error");
-      return;
+      const [render, ...requests] = jobs[active]();
+      const [kpi, ...result] = await Promise.all([$("samples").hidden ? null : get("dashboard/summary"), ...requests]);
+      if (signal.aborted) return;
+      feedback();
+      if (kpi) renderKpis(kpi);
+      render(...result);
+      requestAnimationFrame(Charts.resize);
+    } catch (e) {
+      if (signal.aborted && signal.reason !== "timeout") return;
+      if (active === "online") history = null;
+      resetView("暂无可用结果，请重试");
+      feedback(signal.aborted ? "请求超时" : "加载失败 · " + e.message, true);
+    } finally {
+      clearTimeout(timeout);
+      if (controller.signal === signal) clearTimeout(slow);
     }
-    state.ready = true;
-    bindReset();
-    bindTabs();
-
-    const initial = tabFromHash() || "category";
-    state.activeTab = initial;
-    syncTabUi(initial, false);
-    setHash(initial, true);
-    refreshFilters();
   }
 
-  document.addEventListener("DOMContentLoaded", bootstrap);
+  function selectTab(name) {
+    const next = Object.hasOwn(pages, name) ? name : "category";
+    if (active === next) return;
+    if (active === "online") replay.pause();
+    active = next;
+    tabs.forEach(tab => {
+      const chosen = tab.dataset.tab === next;
+      tab.setAttribute("aria-selected", String(chosen));
+      tab.tabIndex = chosen ? 0 : -1;
+      $("panel-" + tab.dataset.tab).hidden = !chosen;
+    });
+    $("heading").textContent = pages[next][0];
+    $("subtitle").textContent = pages[next][1];
+    document.title = pages[next][0] + " · GameScope";
+    $("samples").hidden = ["summary", "online"].includes(next);
+    if (ready) refresh();
+  }
+
+  function navigate(next) {
+    if (location.hash !== "#" + next) window.history.pushState({}, "", "#" + next);
+    selectTab(next);
+  }
+  tabs.forEach(tab => tab.addEventListener("click", () => navigate(tab.dataset.tab)));
+  $("findings").addEventListener("click", e => {
+    const id = e.target.closest("[data-jump]")?.dataset.jump;
+    if (!id) return;
+    resetFilters();
+    navigate(id);
+    window.scrollTo(0, 0);
+  });
+  document.querySelector("nav").addEventListener("keydown", e => {
+    const i = tabs.indexOf(e.target);
+    const indices = { ArrowLeft: i - 1, ArrowRight: i + 1, ArrowUp: i - 1, ArrowDown: i + 1, Home: 0, End: tabs.length - 1 };
+    if (!Object.hasOwn(indices, e.key)) return;
+    e.preventDefault();
+    const next = tabs[(indices[e.key] + tabs.length) % tabs.length];
+    navigate(next.dataset.tab);
+    next.focus();
+  });
+  function fromHistory() {
+    if (location.hash !== "#stage") selectTab(location.hash.slice(1));
+  }
+  window.addEventListener("hashchange", fromHistory);
+  window.addEventListener("popstate", fromHistory);
+
+  function syncControls() {
+    document.querySelectorAll("[data-category]").forEach(btn => {
+      const name = btn.dataset.category;
+      btn.setAttribute("aria-pressed", String(name ? selected.includes(name) : !selected.length));
+    });
+    document.querySelectorAll("[data-toggle] button").forEach(btn => {
+      btn.setAttribute("aria-pressed", String(config[btn.parentElement.dataset.toggle] === btn.dataset.value));
+    });
+    const from = $("year-from"), to = $("year-to");
+    for (const opt of from.options) opt.disabled = Boolean(to.value && opt.value > to.value);
+    for (const opt of to.options) opt.disabled = Boolean(from.value && opt.value && opt.value < from.value);
+    $("price-band").classList.toggle("active", ["0-50", "50-100", "100+"].includes($("price-band").value));
+  }
+
+  function resetFilters() {
+    selected = [];
+    config = { ...defaults };
+    for (const id of ["year-from", "year-to", "price-band", "batch"]) $(id).selectedIndex = 0;
+    $("paid").checked = false;
+    syncControls();
+  }
+
+  function setup() {
+    $("category-chips").innerHTML = ["", ...meta.categories.map(c => c.name)].map(c =>
+      '<button type="button" data-category="' + esc(c) + '" aria-label="' + esc(c || "全部品类") + '">' +
+      esc(c || "全部品类") + '</button>').join("");
+    const { from, to } = meta.year_range;
+    for (const id of ["year-from", "year-to"]) {
+      const select = $(id);
+      select.replaceChildren(new Option(id === "year-from" ? "起始年" : "结束年", ""));
+      for (let y = to; y >= from; y--) select.add(new Option(y + " 年", y));
+    }
+    for (const [id, options] of [["price-band", meta.price_bands], ["batch", meta.batches]]) {
+      $(id).replaceChildren(...options.map(o => new Option(o.label, o.value)));
+    }
+    $("batch").disabled = meta.batches.length < 2;
+    $("category-chips").onclick = e => {
+      const btn = e.target.closest("[data-category]");
+      if (!btn) return;
+      const c = btn.dataset.category;
+      selected = !c ? [] : selected.includes(c) ? selected.filter(n => n !== c) : [...selected, c];
+      syncControls();
+      refresh(165);
+    };
+    $("reset").onclick = () => { resetFilters(); refresh(); };
+    for (const id of ["year-from", "year-to", "price-band", "batch", "paid"]) {
+      $(id).onchange = () => { syncControls(); refresh(130); };
+    }
+    document.querySelectorAll("[data-toggle]").forEach(group => {
+      group.onclick = e => {
+        const value = e.target.closest("button")?.dataset.value;
+        if (!value || config[group.dataset.toggle] === value) return;
+        config[group.dataset.toggle] = value;
+        syncControls();
+        refresh();
+      };
+    });
+    resetFilters();
+  }
+
+  $("about").onclick = () => $("method").showModal();
+  $("fullscreen").onclick = async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch { feedback("浏览器未允许全屏，可使用 F11。"); }
+  };
+  document.addEventListener("fullscreenchange", () => {
+    const label = document.fullscreenElement ? "退出全屏" : "全屏";
+    $("fullscreen").title = label;
+    $("fullscreen").setAttribute("aria-label", label);
+  });
+  $("retry").onclick = () => ready ? refresh() : start();
+  async function start() {
+    selectTab(location.hash.slice(1));
+    try {
+      if (!window.echarts) throw new Error("本地图表组件加载失败，请刷新页面");
+      const response = await API.get("/api/v1/meta/categories");
+      meta = response.data;
+      setup();
+      const t = meta.totals;
+      const method = "<p>原始样本有 " + fmt(t.games) + " 款游戏、" + fmt(t.reviews) +
+        " 条评论。排除未发售的 Fable、订阅服务 EA Play 和 4 款评论不足 100 条的游戏，保留 " +
+        fmt(t.analysis_games) + " 款和 " + fmt(t.analysis_reviews) + " 条评论。</p><p>多选品类取并集，全局按游戏 ID 去重。分品类时同一游戏可以计入多个品类。缺少详情的 " +
+        t.games_missing_detail + " 款不进入价格或发行年份统计。只有价格为 0 才算免费。</p>";
+      $("sample-method").innerHTML = method;
+      $("method-copy").innerHTML = method +
+        "<p>2026 年 12 月 3 日采集近期评论，12 月 5 日采集价格。单款在线人数使用 Steam 官方接口，按北京时间记录。</p><p>" +
+        meta.batches.map(b => esc(day(b)) + "　" + b.count + " 款").join("<br>") +
+        "</p><p>在线轮次只影响单款在线指标，历史快照与回放独立于筛选。清洗规则 " + esc(response.meta.rule_version) + "。</p>";
+      $("source").textContent = "Steam 公开数据　·　2026 年 12 月　·　" + response.meta.rule_version;
+      ready = true;
+      refresh();
+    } catch (e) { feedback("初始化失败 · " + e.message, true); }
+  }
+  start();
 })();
