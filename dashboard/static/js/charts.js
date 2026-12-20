@@ -22,7 +22,7 @@ const Charts = (() => {
     opt.textStyle = { fontFamily: '"Segoe UI","Microsoft YaHei UI",sans-serif', color: muted };
     opt.tooltip = {
       ...opt.tooltip, confine: true, backgroundColor: "#1e1f2d", borderColor: "#404259",
-      padding: [10, 14], textStyle: { color: "#f2f3fa", fontSize: narrow ? 12 : 13 },
+      padding: [10, 14], textStyle: { color: "#f2f3fa", fontSize: narrow ? 14 : 15 },
       extraCssText: "max-width:95%;white-space:normal;overflow-wrap:anywhere;line-height:1.7",
       axisPointer: { type: "shadow", shadowStyle: { color: "#ffffff05" } }
     };
@@ -30,8 +30,8 @@ const Charts = (() => {
       // 滚动图例的翻页器也占宽度，明确限定容器，避免它盖住右侧工具栏。
       Object.assign(l, { top: 0, left: 0, type: "scroll", right: "auto",
         width: opt.toolbox?.show ? (narrow ? "63%" : "81%") : "98%",
-        itemWidth: 12, itemHeight: 9, itemGap: narrow ? 9 : 15, textStyle: { fontSize: narrow ? 11 : 12, color: muted },
-        pageIconSize: 11, pageIconColor: lilac, pageTextStyle: { color: muted } });
+        itemWidth: 12, itemHeight: 9, itemGap: narrow ? 10 : 17, textStyle: { fontSize: narrow ? 13 : 14, color: muted },
+        pageIconSize: 13, pageIconColor: lilac, pageTextStyle: { color: muted } });
     });
     if (opt.toolbox) {
       const t = opt.toolbox;
@@ -47,16 +47,16 @@ const Charts = (() => {
       axis.axisTick = { show: false };
       axis.axisLine = { show: false };
       axis.splitLine = { show: axis.type !== "category", lineStyle: { type: "dashed", color: "#31323f" } };
-      axis.axisLabel = { color: muted, fontSize: narrow ? 10 : 12, margin: 11, hideOverlap: true };
+      axis.axisLabel = { color: muted, fontSize: narrow ? 13 : 14, margin: 12, hideOverlap: true };
     }
     (opt.dataZoom || []).forEach(z => {
       if (z.type === "slider") Object.assign(z, {
         height: 13, bottom: 2, borderColor: "transparent", backgroundColor: "#2a2c39",
         fillerColor: "#aa96ff35", handleStyle: { color: lilac, borderColor: lilac },
-        showDataShadow: false, textStyle: { color: muted }
+        showDataShadow: false, textStyle: { color: muted, fontSize: 13 }
       });
     });
-    if (opt.grid) opt.grid = { containLabel: true, top: 50, bottom: opt.dataZoom?.length ? 35 : 10, left: 6, right: 12 };
+    if (opt.grid) opt.grid = { containLabel: true, top: 58, bottom: opt.dataZoom?.length ? 40 : 10, left: 6, right: 12 };
   }
 
   function enhance(id, data, narrow) {
@@ -71,10 +71,10 @@ const Charts = (() => {
       y2.splitNumber = 5;
     }
     if (id === "category") {
-      opt.grid.top = 63;
+      opt.grid.top = 72;
       opt.grid.bottom = 3;
       y.axisLabel.formatter = compact;
-      x.axisLabel = { ...x.axisLabel, formatter: short, interval: 0, rotate: narrow ? 35 : 0, lineHeight: 15, hideOverlap: false };
+      x.axisLabel = { ...x.axisLabel, formatter: short, interval: 0, rotate: narrow ? 35 : 0, lineHeight: 18, hideOverlap: false };
       const filter = data.rows.some(r => r.selected);
       a.barMaxWidth = 72;
       a.data = data.rows.map(r => ({
@@ -86,7 +86,7 @@ const Charts = (() => {
       }));
       b.symbolSize = narrow ? 7 : 10;
       b.itemStyle = { color: lime, borderColor: "#1c2231", borderWidth: 2 };
-      b.label = { show: true, position: "top", color: lime, fontSize: narrow ? 10 : 12, fontWeight: 650,
+      b.label = { show: true, position: "top", color: lime, fontSize: narrow ? 12 : 14, fontWeight: 650,
         formatter: p => p.value[1] == null ? "" : pct(p.value[1]),
         textBorderColor: "#161622", textBorderWidth: 3 };
       opt.tooltip.formatter = params => {
@@ -116,12 +116,12 @@ const Charts = (() => {
           title + "　¥" + fmt(p.data.value[i])).join("<br>");
     }
     if (id === "year_heatmap") {
-      opt.grid = { top: 8, bottom: 54, left: 0, right: 8, containLabel: true };
+      opt.grid = { top: 8, bottom: 62, left: 0, right: 8, containLabel: true };
       y.axisLabel.formatter = short;
       y.axisLabel.interval = 0;
       x.axisLabel.interval = 0;
       a.itemStyle = { borderColor: "#171821", borderWidth: 3, borderRadius: 6 };
-      a.label = { show: true, fontWeight: 620, fontSize: narrow ? 10 : 12,
+      a.label = { show: true, fontWeight: 620, fontSize: narrow ? 12 : 14,
         color: "#fefefe", textBorderWidth: 2, textBorderColor: "#2d284e",
         formatter: p => fmt(p.value[2]) + (p.value[data.mode === "count" ? 3 : 6] < 3 ? "*" : "") };
       opt.tooltip.trigger = "item";
@@ -150,7 +150,7 @@ const Charts = (() => {
     if (id === "wordcloud") {
       const colors = [lime, lilac, "#72cdf9", "#ff96b0", "#ffc285", "#e4e5f3"];
       a.data.forEach((item, i) => { item.textStyle = { color: colors[i % colors.length] }; });
-      Object.assign(a, { width: "98%", height: "96%", sizeRange: [13, narrow ? 37 : 54], rotationRange: [0, 0], gridSize: 7 });
+      Object.assign(a, { width: "98%", height: "96%", sizeRange: [15, narrow ? 42 : 58], rotationRange: [0, 0], gridSize: 7 });
       opt.tooltip.trigger = "item";
       opt.tooltip.formatter = p => escape(p.name) + "　" + fmt(p.value) + " 次";
     }

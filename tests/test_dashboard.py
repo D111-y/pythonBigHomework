@@ -1,6 +1,7 @@
 """用已提交的两轮样本回归 Flask 接口和发送给 ECharts 的实际配置。"""
 import json
 import unittest
+from pathlib import Path
 
 from dashboard import config
 from dashboard.app import create_app
@@ -9,6 +10,7 @@ from dashboard.app import create_app
 ROGUE = "Roguelike卡牌构建"
 NO_MATCH = {"category_ids": ROGUE, "price_band": "100+"}
 SUMMARY = "dashboard/summary"
+ANALYSIS_FIELDS = ("data", "conclusion", "judgment", "direction")
 
 
 class DashboardTests(unittest.TestCase):
@@ -24,6 +26,14 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(body["code"], 0)
         self.assertEqual(body["meta"]["rule_version"], config.RULE_VERSION)
         return body["data"]
+
+    def assertAnalysis(self, analysis, minimum=10):
+        self.assertIsInstance(analysis, dict)
+        self.assertEqual(set(analysis), set(ANALYSIS_FIELDS))
+        for field in ANALYSIS_FIELDS:
+            self.assertIsInstance(analysis[field], str)
+            self.assertGreaterEqual(len(analysis[field]), minimum, field)
+            self.assertNotRegex(analysis[field], r"\b(?:None|nan|undefined)\b")
 
     def test_raw_totals_and_eligible_sample(self):
         health = self.query("health")
@@ -208,6 +218,199 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(data["option"]["xAxis"][0]["data"], data["labels"])
         zoom = data["option"]["dataZoom"]
         self.assertTrue(zoom and all((z["start"], z["end"]) == (0, 100) for z in zoom))
+
+    def test_project_summary_answers_three_client_questions_with_full_sample(self):
+        # 即使 URL 带筛选参数，项目总结也固定用完整分析样本。
+        data = self.query("analysis/project-summary", **NO_MATCH)
+        self.assertEqual(
+            (data["scope"]["games"], data["scope"]["reviews"], data["scope"]["valid_price_games"]),
+            (240, 24000, 224),
+        )
+        by_id = {answer["id"]: answer for answer in data["answers"]}
+        self.assertEqual([answer["id"] for answer in data["answers"]], ["game", "price", "type"])
+        self.assertEqual(
+            [answer["question"] for answer in data["answers"]],
+            ["什么游戏更适合大众？", "什么价格更符合大众需求？", "什么类型更吸引大众？"],
+        )
+        self.assertEqual(by_id["game"]["headline"], "Stardew Valley、Palworld")
+        self.assertIn("100.0%", by_id["game"]["summary"])
+        self.assertIn("52,640 → 105,719", by_id["game"]["summary"])
+        self.assertIn("0 < 现价 < 50 元", by_id["price"]["headline"])
+        self.assertIn("89.5%", by_id["price"]["summary"])
+        self.assertIn("r = -0.145", by_id["price"]["summary"])
+        self.assertEqual(by_id["type"]["headline"], "沙盒类")
+        self.assertIn("+2,589", by_id["type"]["summary"])
+        self.assertEqual(
+            [answer["jump"] for answer in data["answers"]],
+            ["category", "price", "category"],
+        )
+        self.assertIn("类型先看沙盒类", data["lead"])
+        self.assertIn("付费价格带先看「0 < 现价 < 50 元」", data["lead"])
+        support = {item["label"]: item["text"] for item in data["support"]}
+        self.assertEqual(list(support), ["两轮在线", "玩家口碑"])
+        self.assertIn("186 款上升", support["两轮在线"])
+        self.assertIn("+245.5", support["两轮在线"])
+        self.assertIn("不能外推长期趋势", support["两轮在线"])
+        self.assertIn("优化", support["玩家口碑"])
+        self.assertIn("角色", support["玩家口碑"])
+        self.assertIn("不等同于情感强度", support["玩家口碑"])
+        self.assertEqual(len(data["recommendations"]), 4)
+        self.assertTrue(all(isinstance(item, str) and len(item) > 10 for item in data["recommendations"]))
+        self.assertIn("不代表真实受众画像", data["caveat"])
+
+    def test_summary_findings_are_answered_in_their_research_tabs(self):
+        category = self.query("analysis/category")
+        self.assertIn("头部集中", category["insight"])
+        self.assertIn("79.5%", category["insight"])
+        price = self.query("analysis/price-review")
+        self.assertIn("r = -0.145", price["insight"])
+        self.assertIn("不能推断调价效果", price["insight"])
+        self.assertIn("89.5%", price["bands_insight"])
+        self.assertIn("57 款", price["bands_insight"])
+        self.assertIn("免费组为 76.0%", price["bands_insight"])
+        comparison = self.query("analysis/comparison")
+        self.assertIn("+245.5", comparison["insight"])
+        self.assertIn("186 款", comparison["insight"])
+        heat_median = self.query("analysis/year-heatmap", mode="median")
+        self.assertIn("至少有 3 款在线观测", heat_median["insight"])
+        self.assertIn("不能说明同款游戏随年龄的变化", heat_median["insight"])
+        heat_count = self.query("analysis/year-heatmap", mode="count")
+        self.assertIn("样本量最大的发行组", heat_count["insight"])
+        trend = self.query("analysis/time-trend")
+        self.assertIn("90.6%", trend["insight"])
+        self.assertIn("不能据此推断长期趋势", trend["insight"])
+        words = self.query("analysis/word-frequency")
+        self.assertIn("不等同于情感强度", words["insight"])
+        online = self.query("snapshots/online")
+        self.assertIn("仅为历史快照", online["insight"])
+
+    def test_page_has_project_summary_tab_and_question_headings(self):
+        page = self.client.get("/").get_data(as_text=True)
+        self.assertIn("data-tab=\"summary\"", page)
+        self.assertIn("项目总结", page)
+        self.assertNotIn("研究总结", page)
+        self.assertEqual(page.count('class="analysis-block"'), 8)
+        self.assertNotIn('class="verdict"', page)
+        for label in ("图中数据", "分析结论", "判断与边界", "游戏开发启示"):
+            self.assertEqual(page.count(">" + label + "</span>"), 8)
+        for chart_id in ("category", "price_review", "bands", "price_box",
+                         "year_heatmap", "trend", "wordcloud", "online"):
+            self.assertIn('id="analysis-' + chart_id + '"', page)
+        for old_id in ("insight-category", "insight-price_review", "insight-bands", "insight-price_box",
+                       "insight-year_heatmap", "insight-trend", "insight-wordcloud", "insight-online"):
+            self.assertNotIn('id="' + old_id + '"', page)
+        for removed in ("leaders", "breakdown", "correlations", "paired", "topics",
+                        "positive-words", "negative-words", "findings", "sample-method"):
+            self.assertNotIn('id="' + removed + '"', page)
+        for report_id in ("report-lead", "report-findings", "report-support",
+                          "report-actions", "report-caveat"):
+            self.assertIn('id="' + report_id + '"', page)
+        script = Path("dashboard/static/js/app.js").read_text(encoding="utf-8")
+        self.assertIn("analysis/project-summary", script)
+        self.assertIn("发行年份与评论时间，能说明长期趋势吗？", script)
+        self.assertNotIn("function findings(", script)
+        self.assertNotIn('table("correlations"', script)
+        self.assertNotIn('table("paired"', script)
+        self.assertNotIn('table("topics"', script)
+        self.assertNotIn("insight-", script)
+        self.assertIn('setAnalysis("online"', script)
+
+    def test_every_chart_has_four_part_analysis_with_live_numbers(self):
+        category = self.query("analysis/category")["analysis"]
+        self.assertAnalysis(category)
+        self.assertIn("24,961", category["data"])
+        self.assertIn("90.2%", category["data"])
+        self.assertIn("沙盒类", category["direction"])
+        self.assertIn("同一时点", category["judgment"])
+
+        prices = self.query("analysis/price-review")
+        self.assertAnalysis(prices["analysis"])
+        self.assertAnalysis(prices["bands_analysis"])
+        self.assertIn("224", prices["analysis"]["data"])
+        self.assertIn("r = -0.145", prices["analysis"]["data"])
+        self.assertIn("r²", prices["analysis"]["judgment"])
+        self.assertIn("89.5%", prices["bands_analysis"]["data"])
+        self.assertIn("76.0%", prices["bands_analysis"]["data"])
+        self.assertIn("2.2", prices["bands_analysis"]["conclusion"])
+
+        box = self.query("analysis/price-distribution")["analysis"]
+        self.assertAnalysis(box)
+        self.assertIn("248.50", box["data"])
+        self.assertIn("39.50", box["data"])
+        self.assertIn("箱线", box["judgment"])
+
+        heat = self.query("analysis/year-heatmap")["analysis"]
+        self.assertAnalysis(heat)
+        self.assertIn("15,720", heat["data"])
+        self.assertIn("开放世界", heat["data"])
+        self.assertIn("不是同一款游戏", heat["judgment"])
+
+        trend = self.query("analysis/time-trend")["analysis"]
+        self.assertAnalysis(trend)
+        self.assertIn("90.6%", trend["data"])
+        self.assertIn("近期", trend["conclusion"])
+        self.assertIn("最近 100 条", trend["judgment"])
+
+        words = self.query("analysis/word-frequency")["analysis"]
+        self.assertAnalysis(words)
+        self.assertIn("1,784", words["data"])
+        self.assertIn("剧情", words["data"])
+        self.assertIn("待验证", words["direction"])
+
+        online = self.query("snapshots/online")["analysis"]
+        self.assertAnalysis(online)
+        self.assertIn("145", online["data"])
+        self.assertIn("41,787,216", online["data"])
+        self.assertIn("历史快照", online["judgment"])
+        self.assertIn("全站", online["conclusion"])
+
+    def test_analysis_tracks_mode_basis_and_sentiment(self):
+        median = self.query("analysis/category", metric="median_online")["analysis"]
+        self.assertAnalysis(median)
+        self.assertIn("在线中位数", median["data"])
+        self.assertIn("沙盒类", median["data"])
+
+        original = self.query("analysis/price-review", basis="original")["analysis"]
+        self.assertAnalysis(original)
+        self.assertIn("原价", original["data"])
+        self.assertIn("r = -0.221", original["data"])
+        negative = self.query("analysis/word-frequency", sentiment="negative")["analysis"]
+        self.assertAnalysis(negative)
+        self.assertIn("差评组", negative["data"])
+        self.assertIn("地图", negative["data"])
+        self.assertIn("排障", negative["direction"])
+
+        counted = self.query("analysis/year-heatmap", mode="count")["analysis"]
+        self.assertAnalysis(counted)
+        self.assertIn("79 款", counted["data"])
+        self.assertIn("样本构成", counted["conclusion"])
+        self.assertNotEqual(median["data"], counted["data"])
+
+    def test_analysis_handles_uniform_and_empty_samples_without_inventing_relations(self):
+        free = self.query("analysis/price-review", price_band="free")
+        self.assertAnalysis(free["analysis"])
+        self.assertAnalysis(free["bands_analysis"])
+        self.assertIn("¥0.00", free["analysis"]["data"])
+        self.assertNotIn("r =", free["analysis"]["data"])
+        self.assertIn("同价", free["analysis"]["conclusion"])
+        self.assertIn("没有多个价格档", free["bands_analysis"]["conclusion"])
+
+        for path in ("analysis/price-review", "analysis/price-distribution", "analysis/time-trend",
+                     "analysis/year-heatmap", "analysis/word-frequency"):
+            with self.subTest(path=path):
+                data = self.query(path, **NO_MATCH)
+                self.assertTrue(data["empty"])
+                self.assertAnalysis(data["analysis"])
+                self.assertTrue(any(word in data["analysis"]["data"] for word in ("没有", "暂无", "无")))
+
+    def test_readability_floor_for_body_analysis_and_charts(self):
+        css = Path("dashboard/static/css/dashboard.css").read_text(encoding="utf-8")
+        script = Path("dashboard/static/js/charts.js").read_text(encoding="utf-8")
+        self.assertRegex(css, r"body \{[^}]*font: 16px/1\.6")
+        self.assertRegex(css, r"\.analysis-block \{[^}]*font-size:16px")
+        self.assertRegex(css, r"\.analysis-item \{[^}]*grid-template-columns:86px")
+        self.assertIn("fontSize: narrow ? 13 : 14", script)
+        self.assertIn("sizeRange: [15, narrow ? 42 : 58]", script)
 
     def test_bad_filters_return_json_400(self):
         cases = [

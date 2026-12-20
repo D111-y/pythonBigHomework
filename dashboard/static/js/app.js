@@ -2,40 +2,37 @@
   const $ = id => document.getElementById(id);
   const { fmt, pct, escape: esc } = Charts;
   const pages = {
-    category: ["Steam 游戏市场洞察", "对比六大品类的玩家口碑、在线热度与头部游戏表现", ["category"]],
-    price: ["定价与玩家评价", "从价格分档与品类差异，看价格和好评率的关系", ["price_review", "price_box"]],
-    time: ["发行年份与热度变化", "对照两轮真实在线观测，区分发行年份与评论日期", ["year_heatmap", "trend"]],
-    wordcloud: ["玩家在讨论什么？", "对比推荐与不推荐的中文评论，找出两组玩家关注的主题", ["wordcloud"]],
-    online: ["全球在线监控", "WebSocket 历史回放 · 2026 年 12 月 3–6 日全站观测，与品类筛选独立", ["online"]],
-    summary: ["研究总结", "从口碑、定价与在线表现提炼选品建议", []]
+    category: ["哪类游戏更受认可，哪类更热？", "比较六大品类的玩家口碑、在线热度与头部集中度", ["category"]],
+    price: ["价格越高，评价就越好吗？", "用散点、价格档条形与箱线图，比较价格、好评率和品类差异", ["price_review", "price_box"]],
+    time: ["发行年份与评论时间，能说明长期趋势吗？", "对照不同发行组的热度差异与最近 18 个月的评论结构", ["year_heatmap", "trend"]],
+    wordcloud: ["玩家在好评与差评里，都在谈什么？", "切换全部、好评与差评，查看不同评论群体的高频词", ["wordcloud"]],
+    online: ["Steam 全球在线水位如何波动？", "WebSocket 历史回放 · 2026 年 12 月 3–6 日全站观测，与品类筛选独立", ["online"]],
+    summary: ["项目总结", "基于完整样本，回答什么游戏、什么价格、什么类型更适合大众", []]
   };
   const sections = {
-    category: ["leaders", "breakdown", "category-foot", "insight-category", "baseline-note"],
-    price: ["price-axis", "price-n", "bands", "correlations", "paid-stats", "insight-price_review", "insight-price_box",
+    category: ["baseline-note"],
+    price: ["price-axis", "price-n", "bands",
       "same-title", "same-note", "same-games", "same-counts", "price-empty"],
-    time: ["wave-window", "paired", "insight-paired", "insight-trend", "year-note", "insight-year_heatmap"],
-    wordcloud: ["insight-wordcloud", "positive-words", "negative-words", "positive-n", "negative-n", "topics", "topics-note"],
-    summary: ["findings"], online: ["stream-kpis", "stream-note", "insight-online"]
+    time: ["year-note"],
+    wordcloud: [],
+    summary: ["report-lead", "report-findings", "report-support", "report-actions", "report-caveat"],
+    online: ["stream-kpis", "stream-note"]
   };
   const tabs = [...document.querySelectorAll("[data-tab]")];
   const defaults = { metric: "avg_online", basis: "current", mode: "median", sentiment: "all" };
   let config = { ...defaults }, active, meta, controller, debounce, slow, ready = false;
-  let selected = [];
-  const svg = name => '<svg class="icon" aria-hidden="true"><use href="/static/art/icons.svg#' + name + '"></use></svg>';
+  let selected = [], methodHtml = "";
   const art = [
     "M4 5h12v1h2v2h1v3h1v5h-1v1h-3v-1h-1v-1h-1v-1H6v1H5v1H4v1H1v-1H0v-5h1V8h1V6h2z M4 7v2H2v2h2v2h2v-2h2V9H6V7z M13 10v2h2v-2z M16 7v2h2V7z",
     "M3 3h14v1h2v10h-2v1h-6v1H9v1H7v1H5v-3H3v-1H1V4h2z M5 7v2h2V7z M9 7v2h2V7z M13 7v2h2V7z",
     "M3 3h5v1h1v1h2V4h1V3h5v1h2v2h1v4h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-2v1H9v-1H7v-1H6v-1H5v-1H4v-1H3v-1H2v-1H1v-1H0V6h1V4h2z M3 6v3h1V7h2V6z",
     "M9 1h7l-1 2h-1v2h-1v2h5v2h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1H9v1H8v1H6v-2h1v-3h1v-2H3v-2h1V8h1V6h1V4h1V2h2z"
   ];
-  const icons = ["cards", "cube", "ball", "sword", "gem", "world"];
   const indexOf = name => meta.categories.findIndex(c => c.name === name);
   const color = name => meta.categories[indexOf(name)]?.color || "#b094ff";
   const signed = v => (v > 0 ? "+" : "") + fmt(v);
-  const coefficient = n => n == null ? "—" : n.toFixed(3);
   const day = b => b.start.slice(5, 16).replace("-", "/") + "–" + b.end.slice(11, 16);
   const batch = () => meta.batches.find(b => b.value === $("batch").value);
-  const marker = name => '<i class="dot" style="--c:' + color(name) + '"></i>' + esc(name);
   const track = (v, c) => '<span class="track"><i style="width:' + (v ?? 0) + '%;background:' + c + '"></i></span>';
   function table(id, headers, rows) {
     $(id).innerHTML = rows.length ?
@@ -56,6 +53,22 @@
     }).join("");
   }
 
+  function setAnalysis(id, value) {
+    const box = $("analysis-" + id);
+    if (!box) return;
+    box.querySelectorAll("[data-analysis-part]").forEach(node => {
+      node.textContent = value?.[node.dataset.analysisPart] || "";
+    });
+    box.hidden = !value || !["data", "conclusion", "judgment", "direction"].some(part => value[part]);
+  }
+
+  function clearAnalysis() {
+    document.querySelectorAll("#panel-" + active + " .analysis-block").forEach(box => {
+      box.hidden = true;
+      box.querySelectorAll("[data-analysis-part]").forEach(node => { node.textContent = ""; });
+    });
+  }
+
   function renderKpis(k) {
     metrics("kpis", [
       ["样本游戏", fmt(k?.games_count), k ? fmt(k.valid_price_games) + " 款有价格信息" : ""],
@@ -67,21 +80,8 @@
 
   function overview(d) {
     $("baseline-note").textContent = "六品类基准 · " + batch().label + (selected.length ? " · 仅高亮所选品类，保留其他品类作参照" : " · 柱形看在线人数，圆点看好评率");
-    $("insight-category").textContent = d.empty ? "" : d.insight;
+    setAnalysis("category", d.empty ? null : d.analysis);
     Charts.render("category", d);
-    const sorted = [...d.rows].sort((a, b) => (b.share_pct ?? -1) - (a.share_pct ?? -1));
-    $("leaders").innerHTML = sorted.map(r => {
-      const c = color(r.category);
-      return '<div class="leader' + (selected.length && !r.selected ? " off" : "") +
-        '"><span class="avatar" style="--c:' + c + '">' + svg(icons[indexOf(r.category)]) +
-        '</span><div class="game"><b>' + esc(r.category) + '</b><small title="' + esc(r.leader) + '">' +
-        esc(r.leader || "暂无观测") + '</small></div><div class="val">' + pct(r.share_pct) +
-        track(r.share_pct, c) + '</div></div>';
-    }).join("");
-    table("breakdown", ["游戏品类", "游戏数", "评论数", "好评率", "有在线数据", "平均在线", "在线中位数", "单款最高", "头部占比"],
-      d.rows.map(r => Object.assign([marker(r.category), r.games, fmt(r.reviews), pct(r.positive_rate_pct), r.online_count,
-        fmt(r.avg_online), fmt(r.median_online), fmt(r.leader_online), pct(r.share_pct)], { selected: r.selected })));
-    $("category-foot").textContent = d.story.caveat + " 本轮采样于 " + day(batch()) + "（北京时间）。";
   }
 
   function priceLayout(mode) {
@@ -112,73 +112,40 @@
     if (mode === "same") return samePrice(d);
     $("price-axis").textContent = "横轴为" + d.x_name + "（元），纵轴为好评率。每点一款游戏，悬停可查看全部品类。";
     $("price-n").textContent = d.count + " 款有效样本";
-    $("insight-price_review").textContent = d.empty ? "" : d.insight;
-    $("insight-price_box").textContent = box.empty ? "" : box.insight;
+    setAnalysis("price_review", d.analysis);
+    setAnalysis("bands", d.bands_analysis);
+    setAnalysis("price_box", box.empty ? null : box.analysis);
     Charts.render("price_review", d);
     Charts.render("price_box", box);
     $("bands").innerHTML = d.bands.map(b =>
       '<div><div class="band-label"><span>' + esc(b.label) + '　<small>' + b.count + " 款</small></span><b>" +
       pct(b.rate) + "</b></div>" + track(b.rate, "var(--purple)") + "</div>").join("");
-    $("paid-stats").textContent = !d.count ? "没有符合条件的价格样本。" :
-      "其中 " + d.discounted + " 款有折扣。" + (d.paid_r == null ? "付费样本不足或数值无变化。" :
-        "仅看付费游戏，r = " + coefficient(d.paid_r) + "。");
-    table("correlations", ["品类", "有效款数", "Pearson r"], d.correlations.map(r => [
-      marker(r.category), r.count, coefficient(r.r)
-    ]));
   }
 
-  function timeline(compare, heat, trend) {
-    $("wave-window").textContent = "北京时间　" + compare.waves.map((w, i) => "第 " + (i + 1) + " 轮　" + day(w)).join("　　 ");
-    const rows = [...compare.rows];
-    if (rows.length > 1) rows.push(compare.overall);
-    table("paired", ["品类", "配对款数", "首轮在线中位数", "次轮在线中位数", "逐款差值中位数", "上升", "下降", "持平"],
-      rows.map(r => [r.category ? marker(r.category) : "<b>合计（去重）</b>", r.count, fmt(r.first), fmt(r.second),
-        '<b class="' + (r.delta > 0 ? "pos" : r.delta < 0 ? "neg" : "") + '">' + signed(r.delta) + "</b>",
-        r.increased, r.decreased, r.unchanged]));
-    $("insight-paired").textContent = compare.insight + (compare.paired ?
-      " 先按游戏计算次轮减首轮，再取中位数。采集时段不同，无法推断长期趋势。" : "");
+  function timeline(heat, trend) {
     $("year-note").textContent = heat.mode === "median" ? batch().label + " · 每格为该组游戏的在线人数中位数" : "每格为该发行组的样本游戏数";
-    $("insight-year_heatmap").textContent = heat.empty ? "" : heat.insight;
-    $("insight-trend").textContent = trend.empty ? "" : trend.insight;
+    setAnalysis("year_heatmap", heat.empty ? null : heat.analysis);
+    setAnalysis("trend", trend.empty ? null : trend.analysis);
     Charts.render("year_heatmap", heat);
     Charts.render("trend", trend);
   }
 
   function words(d) {
     Charts.render("wordcloud", d);
-    $("insight-wordcloud").textContent = d.empty ? "" : d.insight;
-    const max = Math.max(...d.topics.flatMap(t => [t.positive, t.negative]), 1);
-    const ceiling = Math.ceil(max / 5) * 5;
-    const bar = (rate, color) => track((rate || 0) * 100 / ceiling, color);
-    const good = d.groups.positive.count, bad = d.groups.negative.count;
-    $("topics").innerHTML = d.topics.length ?
-      '<div class="topic-head"><span class="pos">好评 · ' + fmt(good) + ' 条</span><span class="neg">差评 · ' + fmt(bad) + ' 条</span></div>' +
-      d.topics.map(t => '<div class="topic"><span>' + pct(t.positive) + '</span>' + bar(t.positive, "var(--lime)") +
-        '<b>' + esc(t.term) + '</b>' + bar(t.negative, "var(--rose)") + '<span>' + pct(t.negative) + '</span></div>').join("") :
-      '<div class="empty">当前筛选下没有有效简中评论</div>';
-    $("topics-note").textContent = !d.topics.length ? "" :
-      "两侧刻度均为 0–" + ceiling + "%。提及某个词不能说明玩家对它的态度。" +
-      (Math.min(good, bad) < 20 ? "至少一组少于 20 条，请谨慎比较。" : "");
-    for (const key of ["positive", "negative"]) {
-      const g = d.groups[key];
-      $(key + "-n").textContent = fmt(g.count) + " 条";
-      table(key + "-words", ["关键词", "出现次数", "提及评论数", "覆盖率"],
-        g.terms.map(t => [esc(t.term), fmt(t.mentions), fmt(t.reviews), pct(t.coverage_pct)]));
-    }
+    setAnalysis("wordcloud", d.empty ? null : d.analysis);
   }
 
-  let history, frames = [], playing = false, lastAlert;
+  let history, frames = [], playing = false;
   function fullSnapshot() {
     replay.reset();
     frames = [];
-    lastAlert = "";
     const v = history.values, timestamps = history.labels;
     const peak = Math.max(...v), low = Math.min(...v);
     metrics("stream-kpis", [
       ["观测点", v.length, "间隔 30 分钟"], ["最高在线", fmt(peak), timestamps[v.indexOf(peak)]],
       ["最低在线", fmt(low), timestamps[v.indexOf(low)]], ["末次在线", fmt(v.at(-1)), timestamps.at(-1)]
     ]);
-    $("insight-online").textContent = history.insight;
+    setAnalysis("online", history.analysis);
     $("stream-note").textContent = timestamps[0] + " 至 " + timestamps.at(-1) + " · 北京时间";
     $("start").disabled = false;
     $("rewind").disabled = false;
@@ -196,10 +163,7 @@
       }[state];
     },
     onPoint(p) {
-      if (p.seq === 1) {
-        frames = [];
-        lastAlert = "";
-      }
+      if (p.seq === 1) frames = [];
       frames.push(p);
       if (frames.length > 32) frames.shift();
       Charts.stream(frames);
@@ -209,33 +173,55 @@
         ["滚动均值", fmt(p.rolling_mean), "最近 " + Math.min(6, p.seq) + " 个观测点"],
         ["相邻点变化", p.change_pct == null ? "—" : signed(p.change_pct) + "%", p.alert ? "触发波动提醒" : "阈值 ±" + p.alert_threshold_pct + "%"]
       ]);
-      if (p.alert) lastAlert = "最近提醒　" + p.captured_at + "　半小时变化 " + signed(p.change_pct) + "%";
       $("stream-note").textContent = "当前展示最近 " + frames.length + " 个观测点 · 北京时间";
-      $("insight-online").textContent = lastAlert || "回放至今没有触发波动提醒。";
+      const movement = p.change_pct == null ? "暂无相邻变化" :
+        "相邻变化 " + signed(p.change_pct) + "%" + (p.alert ?
+          "，触发 ±" + p.alert_threshold_pct + "% 波动提醒" :
+          "，未触发 ±" + p.alert_threshold_pct + "% 提醒");
+      const base = history?.analysis || {};
+      const meanRelation = p.online_users > p.rolling_mean ? "高于" :
+        p.online_users < p.rolling_mean ? "低于" : "等于";
+      setAnalysis("online", {
+        ...base,
+        data: "回放到 " + p.captured_at + "：同时在线 " + fmt(p.online_users) +
+          " 人，最近 " + Math.min(6, p.seq) + " 个观测的滚动均值 " + fmt(p.rolling_mean) +
+          " 人；" + movement + "。",
+        conclusion: p.change_pct == null
+          ? "这是回放的第一个点，只能确认当前同时在线水平，尚不能判断变化方向。"
+          : p.alert
+            ? "相邻变化 " + signed(p.change_pct) + "% 已超过 ±" + p.alert_threshold_pct +
+              "% 阈值，短线波动值得留意；但单点跳动不足以判断持续趋势。"
+            : "相邻变化 " + signed(p.change_pct) + "% 未触发 ±" + p.alert_threshold_pct +
+              "% 提醒；当前在线" + meanRelation + "近 6 点滚动均值。",
+        judgment: "当前只展示最近 " + frames.length + " 个观测点，窗口很短；这是 Steam 全站总在线，" +
+          "不是单款游戏，不能由一段回放推断长期趋势或某款产品表现。"
+      });
     }
   });
   $("start").onclick = () => playing ? replay.pause() : replay.start();
   $("rewind").onclick = () => { if (history) fullSnapshot(); };
 
-  function findings(c, p, t) {
-    const head = [...c.rows].sort((a, b) => b.share_pct - a.share_pct)[0];
-    const average = [...c.rows].sort((a, b) => b.avg_online - a.avg_online)[0];
-    const median = [...c.rows].sort((a, b) => b.median_online - a.median_online)[0];
-    const best = [...p.bands].sort((a, b) => b.rate - a.rate)[0];
-    const items = [
-      ["category", "01　品类选择", average.category + "均值领先，" + median.category + "中位数更高",
-        head.category + "中，" + head.leader + " 一款占在线总人数的 " + pct(head.share_pct) +
-        "。选择竞品时，先比较体量相近的作品，避免被头部游戏拉高的均值误导。"],
-      ["price", "02　价格策略", "价格和好评率的线性关联较弱",
-        p.count + " 款游戏的相关系数为 " + coefficient(p.r) + "。样本中「" + best.label + "」组平均好评率最高，达到 " +
-        pct(best.rate) + "。定价前还要比较同类产品的原价和折扣，无法从相关性推断调价效果。"],
-      ["time", "03　时间变化", t.paired ? "逐款在线人数变化中位数 " + signed(t.overall.delta) + " 人" : "还需要第二轮观测",
-        t.insight + (t.paired ? " 第二轮晚约三小时，无法判断长期趋势。" : "") +
-        "建议固定每周同一天、同一时段，持续追踪同一批游戏。"]
-    ];
-    $("findings").innerHTML = items.map(([id, label, title, text]) =>
-      '<div class="finding"><h3>' + esc(label) + "</h3><strong>" + esc(title) + "</strong><p>" + esc(text) +
-      '</p><button data-jump="' + id + '">查看完整分析　→</button></div>').join("");
+  function projectSummary(d) {
+    const answers = d.answers || [];
+    $("report-lead").textContent = d.lead || "";
+    $("report-findings").innerHTML = answers.length ? answers.map(item =>
+      '<article class="report-finding"><p class="report-kicker">' + esc(item.label) + '</p>' +
+      '<h4 class="report-question">' + esc(item.question) + '</h4>' +
+      '<p class="report-answer">' + esc(item.headline) + '</p>' +
+      '<p class="report-evidence">' + esc(item.summary) + '</p>' +
+      '<button type="button" class="report-link" data-jump="' + esc(item.jump) + '">' +
+      esc(item.link_label || "查看完整分析 →") + '</button></article>').join("") :
+      '<div class="empty">当前样本不足以生成项目总结</div>';
+    $("report-support").innerHTML = (d.support || []).map(item =>
+      '<div class="report-support-item"><b>' + esc(item.label) + '</b><p>' + esc(item.text) + '</p></div>'
+    ).join("");
+    $("report-actions").innerHTML = (d.recommendations || []).map(item => '<li>' + esc(item) + '</li>').join("");
+    $("report-caveat").innerHTML = '<p>' + esc(d.caveat || "") + '</p>' + methodHtml;
+    if (d.scope) {
+      $("summary-scope").textContent = "完整分析样本 · " + fmt(d.scope.games) + " 款游戏 · " +
+        fmt(d.scope.reviews) + " 条评论 · " + fmt(d.scope.valid_price_games) +
+        " 款有现价";
+    }
   }
 
   function feedback(message = "", error = false) {
@@ -263,6 +249,7 @@
     if (active === "price") priceLayout("varied");
     for (const id of pages[active][2]) Charts.clear(id, message);
     for (const id of sections[active]) $(id).textContent = "";
+    clearAnalysis();
     if (active === "online") {
       $("start").disabled = $("rewind").disabled = true;
       $("stream-state").textContent = "完整快照";
@@ -295,10 +282,10 @@
     const jobs = {
       category: () => [overview, analysis("category", { metric: config.metric })],
       price: () => [prices, analysis("price-review", price), analysis("price-distribution", price)],
-      time: () => [timeline, analysis("comparison"), analysis("year-heatmap", { mode: config.mode }), analysis("time-trend")],
+      time: () => [timeline, analysis("year-heatmap", { mode: config.mode }), analysis("time-trend")],
       wordcloud: () => [words, analysis("word-frequency", { sentiment: config.sentiment })],
       online: () => [d => { history = d; fullSnapshot(); }, get("snapshots/online")],
-      summary: () => [findings, analysis("category"), analysis("price-review"), analysis("comparison")]
+      summary: () => [projectSummary, get("analysis/project-summary")]
     };
     slow = setTimeout(() => feedback(active === "wordcloud" ? "首次分词需要几秒，正在处理简体中文评论…" : "数据加载时间较长，请稍候…"), 1000);
     const timeout = setTimeout(() => { if (!signal.aborted) controller.abort("timeout"); }, 20000);
@@ -344,7 +331,7 @@
     selectTab(next);
   }
   tabs.forEach(tab => tab.addEventListener("click", () => navigate(tab.dataset.tab)));
-  $("findings").addEventListener("click", e => {
+  $("report-findings").addEventListener("click", e => {
     const id = e.target.closest("[data-jump]")?.dataset.jump;
     if (!id) return;
     resetFilters();
@@ -451,7 +438,7 @@
         " 条评论。排除未发售的 Fable、订阅服务 EA Play 和 4 款评论不足 100 条的游戏，保留 " +
         fmt(t.analysis_games) + " 款和 " + fmt(t.analysis_reviews) + " 条评论。</p><p>多选品类取并集，全局按游戏 ID 去重。分品类时同一游戏可以计入多个品类。缺少详情的 " +
         t.games_missing_detail + " 款不进入价格或发行年份统计。只有价格为 0 才算免费。</p>";
-      $("sample-method").innerHTML = method;
+      methodHtml = method;
       $("method-copy").innerHTML = method +
         "<p>2026 年 12 月 3 日采集近期评论，12 月 5 日采集价格。单款在线人数使用 Steam 官方接口，按北京时间记录。</p><p>" +
         meta.batches.map(b => esc(day(b)) + "　" + b.count + " 款").join("<br>") +

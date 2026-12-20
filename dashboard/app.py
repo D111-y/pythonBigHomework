@@ -56,7 +56,7 @@ def chart_response(builder, payload, name, field, extras=()):
     ready = bool(payload[field])
     if name == "category":
         ready = any(r["games"] for r in payload["rows"])
-    data = {k: payload[k] for k in ("insight", "story", *extras) if k in payload}
+    data = {k: payload[k] for k in ("insight", "story", "analysis", *extras) if k in payload}
     if name == "wordcloud":
         data["words"] = payload["words"][:30]
     data["option"] = options.serialize(builder(payload)) if ready else None
@@ -91,6 +91,11 @@ def create_app():
     def dashboard_summary():
         return ok(store.kpi(scope()), "summary")
 
+    @app.get("/api/v1/analysis/project-summary")
+    def analysis_project_summary():
+        # 给甲方的项目总结固定使用完整分析样本，不接收临时筛选。
+        return ok(store.project_summary(), "project_summary")
+
     @app.get("/api/v1/analysis/category")
     def analysis_category():
         filters = parse_filters()
@@ -103,8 +108,8 @@ def create_app():
     def analysis_price_review():
         payload = store.price_review(scope(), *price_params())
         return chart_response(price_review.build, payload, "price_review", "series",
-                              ("bands", "correlations", "r", "paid_r", "count", "discounted", "x_name",
-                               "uniform_price"))
+                              ("bands", "bands_insight", "bands_analysis", "correlations", "r", "paid_r",
+                               "count", "discounted", "x_name", "uniform_price"))
 
     @app.get("/api/v1/analysis/price-distribution")
     def analysis_price_distribution():
