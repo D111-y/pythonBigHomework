@@ -1,9 +1,16 @@
 # 运行环境依赖（对应 README「一键运行」）
 # 采集与清洗
-pandas>=2.0
+pandas>=2.0,<3
 lxml>=4.9
 requests>=2.31
 # 可视化大屏（Flask + pyecharts + jieba）
 pyecharts>=2.0
 flask>=3.0
 jieba>=0.42
+# jieba 0.42.1 需要 pkg_resources
+setuptools<81
+# 同一端口提供 Flask 页面和 FastAPI WebSocket 回放
+fastapi>=0.115,<1
+uvicorn>=0.35,<1
+websockets>=15,<17
+a2wsgi>=1.10,<2

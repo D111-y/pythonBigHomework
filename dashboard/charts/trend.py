@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """图5：月度评论量与好评率趋势（柱状 + 折线，含 DataZoom）。"""
 from pyecharts import options as opts
 from pyecharts.charts import Bar, Line
@@ -12,9 +12,6 @@ def build(payload):
     counts = payload["counts"]
     positive = payload["positive"]
 
-    # 默认只显示最近 24 个月，避免 76 个月标签挤在一起
-    start = 0 if len(months) <= 24 else round((1 - 24.0 / len(months)) * 100, 1)
-
     bar = Bar(init_opts=init_opts())
     bar.add_xaxis(months)
     bar.add_yaxis(
@@ -22,12 +19,12 @@ def build(payload):
         counts,
         yaxis_index=0,
         bar_max_width=14,
-        itemstyle_opts=opts.ItemStyleOpts(color="#38bdf8", border_radius=[3, 3, 0, 0]),
+        itemstyle_opts=opts.ItemStyleOpts(color=config.ACCENT_2, border_radius=[2, 2, 0, 0]),
         label_opts=opts.LabelOpts(is_show=False),
     )
     bar.extend_axis(yaxis=axis_opts("好评率（%）", min_=0, max_=100))
 
-    global_opts = base_global_opts("", datazoom=datazoom_slider(start, 100))
+    global_opts = base_global_opts("", datazoom=datazoom_slider(0, 100))
     global_opts["xaxis_opts"] = opts.AxisOpts(
         axislabel_opts=opts.LabelOpts(color=config.TEXT_COLOR, font_size=10, rotate=45),
         axisline_opts=opts.AxisLineOpts(linestyle_opts=opts.LineStyleOpts(color=config.GRID_LINE_COLOR)),
@@ -43,10 +40,10 @@ def build(payload):
             "好评率",
             positive,
             yaxis_index=1,
-            is_smooth=True,
-            symbol_size=0,
-            linestyle_opts=opts.LineStyleOpts(width=2, color="#fbbf24"),
-            itemstyle_opts=opts.ItemStyleOpts(color="#fbbf24"),
+            is_smooth=False,
+            symbol_size=6,
+            linestyle_opts=opts.LineStyleOpts(width=2, color=config.ACCENT),
+            itemstyle_opts=opts.ItemStyleOpts(color=config.ACCENT),
             label_opts=opts.LabelOpts(is_show=False),
         )
     )

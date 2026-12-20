@@ -1,0 +1,7 @@
+# GameScope 图像素材
+
+[moonrise.png](moonrise.png) 是大屏标题区的像素山景。使用 OpenAI 内置图像生成工具 `image_gen` 生成，网页用 CSS 调整背景裁切和遮罩。[alien.svg](alien.svg) 和 [icons.svg](icons.svg) 使用 SVG 路径绘制。页面标题和数值均由网页渲染。
+
+## 横幅生成提示词原文
+
+Use case: stylized-concept. Create one spectacular, ultrawide 3:1 cinematic banner illustration for a game analytics website. Original high-quality indie game 16-bit pixel art, clearly visible chunky hard square pixels with a limited palette and beautiful handcrafted pixel clusters. A nocturnal alpine valley, luminous purple lavender dusk and moonlight. Several layers of jagged indigo mountain ranges, misty lavender sky and conifers, vast sense of depth. A large round bright pale lemon moon centered at 58% width 47% height (diameter 28% of image height) over the mountains. A silhouette of a small lone hooded adventurer facing left, with a striking bright lime yellow scarf streaming to the right, standing atop a rocky outcrop on the RIGHT at 77% width, the whole person between 34% and 62% height. A distant tiny ruined tower on a crag and a few birds. Deep dark midnight navy foreground pine silhouettes frame edges. Panoramic, majestic, serene. The leftmost quarter is deep navy dark mountains fading into night, minimal detail. Crucial: art will be cropped into a very wide strip, so keep ALL important elements including full moon and character & horizon WITHIN the MIDDLE 35% of image height. Fill the upper and lower thirds with extra sky and dark forest. No text, no lettering, no interface, no logo, no borders, no watermark.

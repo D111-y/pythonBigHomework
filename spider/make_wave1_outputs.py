@@ -36,7 +36,9 @@ key = games[["游戏ID", "品类", "角色", "品类内排名最小", "_品类�
 
 
 def sort_by_category(df):
-    df = df.merge(key, on="游戏ID", how="left")
+    if df.empty or not df["游戏ID"].isin(key["游戏ID"]).all():
+        raise ValueError("wave1 输入为空或包含名单外游戏")
+    df = df.merge(key, on="游戏ID", how="left", validate="one_to_one")
     df = df.sort_values(["_品类序", "品类内排名最小", "游戏ID"])
     return df
 
@@ -61,8 +63,6 @@ detail = detail[["品类", "角色"] + [c for c in detail.columns
                                    if c not in ("品类", "角色",
                                                 "品类内排名最小", "_品类序")]]
 out1 = os.path.join(WAVE1, "游戏详情_wave1.csv")
-detail.to_csv(out1, index=False, encoding="utf-8-sig")
-print(f"写出 {out1}：{len(detail)} 行")
 
 # ---- 在线人数 ----
 PLAYERS_COLS = {"captured_at": "采集时间", "captured_ts": "采集时间戳(Unix)",
@@ -71,9 +71,13 @@ PLAYERS_COLS = {"captured_at": "采集时间", "captured_ts": "采集时间戳(U
 players = pd.read_csv(os.path.join(HERE, "players_long.csv"),
                       encoding="utf-8-sig")
 players = players.rename(columns=PLAYERS_COLS)
+players = players.loc[players["批次"] == "wave1"]
 players = sort_by_category(players)
 players = players[["品类", "采集时间", "采集时间戳(Unix)", "游戏ID",
                    "游戏名称", "在线人数", "批次"]]
 out2 = os.path.join(WAVE1, "在线人数_wave1.csv")
+# 两张表均通过校验后再写出，防止新批次或重复采样污染 wave1。
+detail.to_csv(out1, index=False, encoding="utf-8-sig")
+print(f"写出 {out1}：{len(detail)} 行")
 players.to_csv(out2, index=False, encoding="utf-8-sig")
 print(f"写出 {out2}：{len(players)} 行")

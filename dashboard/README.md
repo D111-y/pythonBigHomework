@@ -1,117 +1,125 @@
-# 可视化大屏（W4）
+# GameScope 大屏使用与验收指南
 
-对应任务书「模块 4：Python ECharts 前端可视化大屏」的**进阶路线**：
-FastAPI / Flask + Pandas + Pyecharts + HTML/JS，后端用 `dump_options_with_quotes()` 输出图表 JSON，前端用下拉与标签筛选实现无刷新联动。
+在仓库根目录按[项目运行说明](../README.md#本地运行)安装依赖。下文命令均从仓库根目录执行。
 
-> 说明：任务书把进阶路线写成「FastAPI / Flask」二选一，本模块选 Flask，原因是组内环境已装 Flask，少一层依赖；
-> 加分项要求的 WebSocket 服务在 W5 单独起 FastAPI（见文末计划），两者互不影响。
-
-## 一、目录结构
-
-```text
-dashboard/
-├── app.py                 Flask 应用：7 个只读接口 + 统一响应封装
-├── serve.py               一键启动（python dashboard/serve.py）
-├── config.py              路径、六品类、价格档、配色、停用词
-├── services/
-│   ├── data_store.py      读 clean 层 CSV，统一筛选与聚合（进程内单例）
-│   └── options.py         主题样式、grid、tooltip、option 序列化
-├── charts/
-│   ├── category.py        图1 品类口碑与热度（柱 + 折线双轴）
-│   ├── price_review.py    图2 价格与好评率（散点，按主品类分色）
-│   ├── price_box.py       图3 各品类价格分布（箱线）
-│   ├── year_heatmap.py    图4 发行年份 × 品类 样本分布（热力）
-│   ├── trend.py           图5 月度评论量与好评率（柱 + 折线）
-│   ├── wordcloud.py       图6 中文评论高频词（词云）
-│   └── online.py          图7 全球在线快照（实时专区占位）
-├── templates/index.html   大屏页面
-└── static/
-    ├── css/dashboard.css  深色商务风样式
-    ├── js/api.js          请求封装（取消过期请求、统一错误）
-    ├── js/charts.js       图表容器、tooltip 增强、resize 节流、销毁
-    ├── js/app.js          筛选状态、卡片状态、整体刷新
-    └── vendor/            本地 ECharts 5.5.1 + echarts-wordcloud 2.1.0（离线可用）
+```powershell
+.\.venv\Scripts\python.exe -X utf8 dashboard/serve.py
 ```
 
-## 二、运行
+打开 [http://127.0.0.1:8765](http://127.0.0.1:8765)。`serve.py` 让 Flask 和 FastAPI 共用一个端口，网页与 WebSocket 可以同时运行。端口被占用时可追加 `--port 9000`。前端从当前网址取得主机和端口，无需单独配置回放地址。
 
-```bash
-pip install -r requirements.txt
+## 六页如何使用
 
-# 在仓库根目录
-python dashboard/serve.py            # 默认 http://127.0.0.1:8765
-python dashboard/serve.py --port 9000
-```
+| 页面 | 主要操作 | 如何解读 |
+|---|---|---|
+| [品类概览](http://127.0.0.1:8765/#category) | 切换平均值与中位数，查看头部游戏和六类明细 | 柱形表示单款游戏的在线人数统计，圆点表示样本好评率。头部占比为该类在线人数最高的一款除以本类在线人数之和。 |
+| [价格分析](http://127.0.0.1:8765/#price) | 切换原价与现价、仅看付费游戏，悬停散点查看游戏与标签 | 每款游戏只画一个点。比较四档好评率、箱线图与分品类相关系数。快照价格不能代表玩家的实际付款金额。 |
+| [时间对比](http://127.0.0.1:8765/#time) | 查看配对表，在热力图中切换在线中位数与游戏数 | 配对表对比同一款游戏的两轮观测。热力图对照不同发行年份的游戏。月度图展示近期评论的采样结构。 |
+| [玩家口碑](http://127.0.0.1:8765/#wordcloud) | 切换全部、好评、差评词云，对照六个指定词和两组关键词 | 字号反映出现次数。覆盖率按本组提及该词的评论数除以本组总数计算。每条评论重复用词只计一次覆盖。 |
+| [在线监控](http://127.0.0.1:8765/#online) | 开始、暂停、继续或恢复全图 | 全站历史回放使用独立指标。观测时间来自原始快照，浏览器当前时间只决定播放节奏。 |
+| [研究总结](http://127.0.0.1:8765/#summary) | 从品类、价格和时间三项研究发现跳回原图 | 采用完整分析样本，单轮指标使用第一轮，跨期对比使用两轮。点击“查看完整分析”会重置筛选后跳转。 |
 
-页面不依赖外网：ECharts 与词云扩展都在 `static/vendor/`，断网也能演示。
+前四页共享品类、发行年份、现价档和在线采样轮次。切页保留条件，点击“重置”恢复默认。在线监控与研究总结独立于临时筛选。导航支持方向键、Home、End 和浏览器前进后退。网址中的 `#` 片段记录页面，刷新时筛选条件恢复默认。
 
-## 三、接口（与根 README 第六节契约一致）
+- 多选品类取并集。顶部指标按游戏 ID 去重，按品类展开时允许同一款游戏进入多个分组。**品类概览保留六类基准**，品类多选只高亮所选组。价格、年份和轮次仍影响基准。
+- 顶部价格档按第一轮现价筛选。价格页的“原价”和“仅分析付费游戏”只影响该页图表与分组统计，保持顶部指标范围不变。多选时命中多个标签的散点归入“多品类”。若所有游戏同价，接口返回 `uniform_price`，页面改为逐款口碑明细和各品类款数、平均好评率。
+- 轮次选择只改变单轮在线指标。两轮配对表始终比较首轮和次轮。未匹配到游戏时，样本量可以为 0，缺失的在线值与好评率显示为“—”。观测到的真实零值仍显示 0。
 
-| 接口 | 说明 |
+## 数据来源与统计口径
+
+清洗版本为 `w5-r2`。详见[清洗报告](../data/clean/清洗报告.md)、[探索性分析](../data/clean/探索性分析.md)和[第二轮采样说明](../data/wave2/README.md)。
+
+1. **分析范围**。从 `data/clean/dim_games.csv` 和 `fact_reviews.csv` 载入 246 款游戏、24,182 条评论。排除未发售的 Fable、订阅服务 EA Play 和另 4 款评论不足 100 条的游戏。正式样本有 240 款和 24,000 条评论。此门槛可能低估小众作品。
+2. **好评率**。综合好评率和品类好评率按好评数除以该范围的评论数计算。默认共有 20,056 条好评，约占 83.6%。原始评论每款最多取最近 100 条，不能外推为 Steam 全站好评率。
+3. **价格**。16 款缺少详情，224 款有价格与发行年份。价格缺失视为未知，0 元为免费。价格档平均好评率对每款游戏等权。Pearson r 用每款价格与该款好评率计算，少于 3 款或任一变量无变化时返回 `null`。箱线图按最小值、下四分位数、中位数、上四分位数、最大值绘制，每组至少 5 款，所有价格相同时显示原因。
+4. **时间**。评论采至 2026 年 12 月 3 日，价格采于 12 月 5 日。月度图按 UTC 发表时间展示最近 18 个月，月评论数不足 10 条时隐藏好评率。单款在线人数使用北京时间记录，分别在 12 月 5 日 19:12–19:16 和 12 月 19 日 22:21–22:26 采集。每轮 245 款有效在线观测，两轮按游戏 ID 配对后，正式样本有 240 款。
+5. **配对变化**。先逐款计算次轮减首轮，再取差值的中位数。全样本中 186 款上升、53 款下降、1 款持平，差值中位数为 +245.5 人。第二轮采样时刻晚约 3 小时，日内活跃节奏可能影响结果。两个时点无法证明长期趋势。
+6. **文本**。取有正文且至少 8 个字符的简体中文评论，共 1,784 条，其中推荐 1,325 条、不推荐 459 条。先清理标记与网址，再用 jieba 分词，去掉停用词并保留至少两个汉字的词。好评与差评按用户的推荐标签分组，词语本身不做情绪分类。
+
+## HTTP 接口
+
+下表均为 `GET` 请求，路径前缀为 `/api/v1`。响应包含 `code`、`message`、`data` 和 `meta`。成功时 `code=0`，元信息含 `batch_id`、`rule_version`、`generated_at`。图表配置由 pyecharts 的 `dump_options_with_quotes()` 生成，位于 `data.option`。无法绘图时 `empty=true`、`option=null`，可读取 `insight` 了解原因。非法筛选值返回 HTTP 400 和中文提示。
+
+| 路径 | 返回内容 | 特有参数 |
+|---|---|---|
+| `/health` | 服务状态、全量游戏数和评论数 | 无 |
+| `/meta/categories` | 六类名称与颜色、价格档、轮次时间窗、发行年份范围、全量及正式样本数 | 无 |
+| `/dashboard/summary` | 当前范围的样本数、综合好评率和单款最高在线人数等 | 无 |
+| `/analysis/category` | 六类基准、所选项标记、在线统计与头部占比 | `metric=avg_online` 或 `median_online` |
+| `/analysis/price-review` | 散点、四档好评率、样本量、整体与各品类 r | `basis=current` 或 `original`，`paid_only=0` 或 `1` |
+| `/analysis/price-distribution` | 价格箱线图与各组款数 | 同上 |
+| `/analysis/comparison` | 两轮时间窗、配对款数、各品类 `rows` 和按游戏去重的 `overall`，含逐款差值中位数及上升、下降、持平款数 | 无 |
+| `/analysis/year-heatmap` | 发行年份分组与品类交叉统计 | `mode=median` 或 `count` |
+| `/analysis/time-trend` | 月度评论数与好评率 | 无 |
+| `/analysis/word-frequency` | 词云最多 100 词、`words` 前 30 词、`sample_reviews`、关键词表和六个指定词的分组覆盖率 `topics` | `sentiment=all`、`positive` 或 `negative`，仅切换词云及其样本数 |
+| `/snapshots/online` | 全站历史图、时间标签和人数序列，忽略样本筛选 | 无 |
+
+特有参数的首个值为默认值。`/dashboard/summary` 和 `/analysis/*` 接受下列公共参数。
+
+| 参数 | 取值与范围 |
 |---|---|
-| `GET /api/v1/meta/categories` | 六品类、价格档、批次、年份范围、总量 |
-| `GET /api/v1/dashboard/summary` | 4 个指标卡：游戏数、有效评论、综合好评率、在线峰值 |
-| `GET /api/v1/analysis/category` | 图1 |
-| `GET /api/v1/analysis/price-review` | 图2 |
-| `GET /api/v1/analysis/price-distribution` | 图3（契约外的补充接口） |
-| `GET /api/v1/analysis/year-heatmap` | 图4（契约外的补充接口） |
-| `GET /api/v1/analysis/time-trend` | 图5 |
-| `GET /api/v1/analysis/word-frequency` | 图6 |
-| `GET /api/v1/snapshots/online` | 图7 |
-| `GET /api/v1/health` | 健康检查 |
+| `category_ids` | 传 `/meta/categories` 中的 `category_id`，如 `卡牌类,Roguelike卡牌构建`。英文逗号分隔，留空为全部。 |
+| `release_year_from`、`release_year_to` | 四位整数，包含起止年，可单独指定一端。指定年份时排除未知年份。 |
+| `price_band` | `all` 默认不限，`free` 为 0，`0-50` 为大于 0 且小于 50，`50-100` 为 50 至不足 100，`100+` 为 100 及以上。手写 URL 时将加号编码为 `%2B`。 |
+| `batch_range` | 默认 `wave1`，有第二轮数据时支持 `wave2`。兼容值 `all` 按第一轮展示单轮指标。 |
 
-公共筛选参数：`category_ids`（逗号分隔）、`release_year_from`、`release_year_to`、`price_band`（`all/free/0-50/50-100/100+`）、`batch_range`。
-非法参数返回 `code=400` 与中文原因，不静默忽略。
+服务启动后，在第二个 PowerShell 窗口核对三个不同的样本范围。
 
-响应统一为：
+```powershell
+$base = "http://127.0.0.1:8765/api/v1"
+(Invoke-RestMethod "$base/health").data
+(Invoke-RestMethod "$base/dashboard/summary").data
+(Invoke-RestMethod "$base/analysis/price-review?paid_only=1").data | Select-Object count,r
+```
+
+依次应见 246 款与 24,182 条、240 款与 24,000 条、205 款付费游戏与 r 约 −0.239。
+
+## WebSocket 历史回放
+
+浏览器连接同源 `/ws/online?after=0`。服务端按时间从早到晚读取 [145 个全站观测点](../spider/realtime/global_online_history.csv)，每秒发送一个 JSON 消息。原始间隔为 30 分钟，从北京时间 2026 年 12 月 3 日 19:00 到 12 月 6 日 19:00。此处回放已保存的观测，不发起 Steam 请求，也不回写统计表。
+
+第 3 个点的消息如下。
 
 ```json
-{"code": 0, "message": "success", "data": {"option": {}, "insight": "…", "chart": "category"}, "meta": {"batch_id": "wave1", "rule_version": "w3-r1-r8", "generated_at": "…"}}
+{
+  "seq": 3,
+  "total": 145,
+  "captured_at": "2026-12-03 20:00",
+  "online_users": 32979647,
+  "rolling_mean": 31866307,
+  "change_pct": 4.22,
+  "alert_threshold_pct": 4,
+  "alert": true
+}
 ```
 
-`data.option` 就是 pyecharts dump 出来的 ECharts option，前端直接 `setOption`。
+- `after` 为上次已绘制的序号。默认 0 从第 1 个点开始，传 3 从第 4 个点继续。每个连接独立使用长度为 6 的 `deque`，续播时先装入最多 5 个先前观测。滚动均值包含当前点，初期按已有点数计算，结果取整。
+- 变化率按相邻两个观测计算。首个点或前值为零时返回 `null`。变化幅度达到 4% 时 `alert=true`。发送完毕正常关闭，游标非法时关闭码为 1008。
+- 前端每秒最多绘制一次，展示最近 32 个点。网络断开后按 1、2、4、8 秒的间隔重试，之后每 8 秒一次。切出监控页或隐藏浏览器标签页时暂停并断开，返回后手动继续。点击“恢复全图”清空游标并展示完整快照。
 
-## 四、六张图的口径
+## 自动测试与现场验收
 
-| 图 | 数据来源 | 口径与陷阱 |
-|---|---|---|
-| 品类口碑与热度 | `dim_games` + `fact_reviews` | 好评率=该品类游戏评论的好评占比；`品类` 是多值字段，按 `|` 拆成 bridge 长表，多品类游戏会在各品类同时计入。**本图始终对比六品类，不受品类筛选影响**，否则筛选后只剩一根柱子 |
-| 价格与好评率 | `dim_games.现价` + 每游戏好评率 | 现价 `NaN` = 详情未采到（16 款），**不等于免费**；免费游戏现价 0，单独统计 |
-| 价格分布 | `dim_games.现价` | 箱线图 5 数概括自算；某品类不足 5 款则不出箱体 |
-| 发行年份 × 品类 | `dim_games.发行年份` | 颜色=样本游戏数，悬浮显示该组平均好评率；不用评测年份，因为 99.6% 评论集中在 2026 年，按评测年份会退化成一整列 |
-| 月度趋势 | `fact_reviews.评测日期` | 只展示最近 18 个月；**评论数 <10 的月份不出好评率**（样本太小时好评率会 0/100 跳变） |
-| 中文词云 | `fact_reviews.评测正文` | 仅 `是否中文=true` 且有正文（≥8 字）的评论，jieba 分词 + 停用词，取 Top120；按筛选条件缓存 |
+```powershell
+.\.venv\Scripts\python.exe -X utf8 spider/sample_wave2.py --verify
+.\.venv\Scripts\python.exe -X utf8 -m unittest discover -s tests -v
+```
 
-## 五、已知限制（报告里要写清楚）
+第一条命令离线校验采集记录、时间戳与 ID 配对。第二条覆盖清洗、接口、图表配置、滚动窗口与 WebSocket 握手。测试自行启动临时本机服务。若当前环境禁用本机回环访问，真实握手会标为跳过，应在允许本机回环的环境复测。浏览器操作需另行检查。
 
-1. **单批次**：目前只有 `wave1`（2026-12-03），所以没有真正的跨期对比，图5 只能叫"月度趋势"。补抓第二期后，接口加 `batch_range` 即可做同口径对比。
-2. **评论时间高度集中**：24,182 条评论中 99.6% 落在 2026 年，Steam 评价页只返回近期评价，属于采集口径限制，不能当作"热度逐年上升"的证据。
-3. **详情缺失 16 款**：这 16 款没有价格/发行年份，价格与年份相关的图会自动少这 16 款，指标卡里单独标注。
-4. **评论按游戏截断**：每款游戏最多取 100 条评论，好评率是"样本好评率"，不是全站真实好评率。
-
-## 六、W5 计划（加分项）
-
-- 新增 `realtime/ws_server.py`：FastAPI WebSocket，回放 `spider/realtime/` 的在线人数序列；
-  后端做 2 项流式计算：滑动窗口均值（deque 定长缓冲）、每秒事件数 TPS + 阈值告警。
-- 前端 `services/realtime`：`connect / subscribe / stop / disconnect` 四个方法，业务组件不直接碰定时器；
-  收到聚合结果后 1s 节流 `setOption`，断线自动重连、页面隐藏时断开。
-- 现有「实时监控专区」结构与样式已就位，只需把 `online.js` 的快照数据换成订阅结果。
-
-## 七、现场演示检查清单
-
-1. 先 `python dashboard/serve.py`，浏览器打开 `http://127.0.0.1:8765`，确认 4 张指标卡与 6 张图都有数据。
-2. 点两个品类 → 除图1 外全部联动；点「重置筛选」恢复全量。
-3. 价格档切 `¥100+`、年份选 `2024—2026`，确认图2/图3 样本数变化且不报错。
-4. 把品类全取消再全选，确认空态提示与恢复都正常（空态是 `.is-empty` 覆盖层）。
-5. 按 F12 看 Console 无报错；缩窗口验证图表能自适应。
-6. 断网后刷新，确认页面仍能打开（vendor 本地化）。
-
-## 八、常见问题
-
-| 现象 | 原因与处理 |
+| 操作 | 预期结果 |
 |---|---|
-| `ModuleNotFoundError: pyecharts` | 没装依赖，`pip install -r requirements.txt` |
-| 端口被占用 | `python dashboard/serve.py --port 8766` |
-| 页面空白但接口有数据 | 检查 `static/vendor/echarts.min.js` 是否存在，Console 会有 404 |
-| 词云不显示 | 词云扩展 `echarts-wordcloud.min.js` 未加载，或当前筛选下没有中文评论 |
-| 中文乱码 | 数据文件需 UTF-8；本机已验证 Flask 默认 UTF-8 响应 |
+| 默认第一轮，选卡牌类与 Roguelike 卡牌构建 | 两组有 16 款重合，顶部显示 80 款和 8,000 条评论，品类基准保留六类。重置后恢复 240 款。 |
+| 在默认范围切换平均值与中位数，再切第二轮 | 第一轮开放世界平均在线最高、沙盒类在线中位数最高。轮次改变后，单款最高在线从 239,025 变为 309,883。 |
+| 价格页只选开放世界，再重置并选择免费 | 首先显示 45 个有效散点，箱线图只列开放世界。免费档 19 款价格均为 0，不计算相关系数。 |
+| 时间页结束年选 2022 | 起始年不能晚于终点。筛选后 75 款均在 2022 年及以前发行。重置后配对总数为 240。 |
+| 口碑页先看全量，再选 Roguelike 卡牌构建和 100 元及以上 | 词云与两组关键词清空，顶部游戏数和评论数变为 0，好评率和最高在线显示“—”。回到品类页仍可查看其余品类基准。 |
+| 在线监控点击“开始回放”，观察 3 点后暂停、继续、切页再返回 | 第 3 点变化率为 +4.22%，触发提醒。暂停后序号停止，继续时顺延。恢复全图后显示 145 个点。 |
+| 留下临时筛选，再打开研究总结 | 总结使用完整样本。点击“查看完整分析”回到对应页面，筛选恢复默认。 |
+
+## 代码入口
+
+- [serve.py](serve.py)、[app.py](app.py) 和 [realtime.py](realtime.py) 分别负责启动、HTTP 路由与异步回放。
+- [services/data_store.py](services/data_store.py) 负责过滤、按游戏配对和统计，[services/words.py](services/words.py) 负责分词与覆盖率，[charts/](charts/) 负责配置图表。
+- [templates/index.html](templates/index.html) 和 [static/css/dashboard.css](static/css/dashboard.css) 定义页面与布局。[app.js](static/js/app.js) 管理筛选与切页，[charts.js](static/js/charts.js) 更新图表，[realtime.js](static/js/realtime.js) 管理连接、节流与续播。
+- [网页素材说明](static/art/README.md) 记录横幅图的来源和生成提示词。
+- 更换数据后需重启服务。修改清洗规则时同步更新 [analysis/clean.py](../analysis/clean.py) 与 [config.py](config.py) 中的 `RULE_VERSION`，重建清洗表和探索性分析，再检查测试基准。

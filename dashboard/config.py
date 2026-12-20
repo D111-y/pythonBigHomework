@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """路径、品类口径与全局常量。
 
-口径约定（与 README 第六节接口契约保持一致）：
+口径约定（见 dashboard/README.md 的 HTTP 接口）：
 - 品类是多值字段，原始值形如 "卡牌类|Roguelike卡牌构建"，统计前必须拆分。
 - 现价(¥) 为 NaN 表示"详情未采到"，不等于免费；免费游戏现价为 0。
 - 好评率统一为 0—100 的百分数，字段名带 _pct。
@@ -23,23 +23,27 @@ GLOBAL_ONLINE_HISTORY = os.path.join(REALTIME_DIR, "global_online_history.csv")
 
 CATEGORIES = ["卡牌类", "沙盒类", "体育类", "动作冒险类", "Roguelike卡牌构建", "开放世界"]
 
-# 价格档：左闭右开，free 单独一档
+
+ONLINE_WAVE2 = os.path.join(DATA_DIR, "wave2", "在线人数_wave2.csv")
+BATCH_ID = "wave1"
+RULE_VERSION = "w5-r2"
 PRICE_BANDS = {
-    "all": None,
-    "free": (0.0, 0.01),
-    "0-50": (0.01, 50.0),
-    "50-100": (50.0, 100.0),
-    "100+": (100.0, float("inf")),
+    "all": "全部价格",
+    "free": "免费",
+    "0-50": "0 < 现价 < 50 元",
+    "50-100": "50 ≤ 现价 < 100 元",
+    "100+": "现价 ≥ 100 元",
 }
 
-BATCH_ID = "wave1"
-RULE_VERSION = "w3-r1-r8"  # 对应 analysis/clean.py 的 R1—R8
-
-PALETTE = ["#38bdf8", "#818cf8", "#f472b6", "#34d399", "#fbbf24", "#fb7185"]
-
-TEXT_COLOR = "#94a3b8"
-TITLE_COLOR = "#e2e8f0"
-GRID_LINE_COLOR = "rgba(148, 163, 184, 0.15)"
+PALETTE = ["#b094ff", "#61d4f1", "#ffb879", "#fa8eb5", "#c1f574", "#60dec1"]
+CATEGORY_COLORS = dict(zip(CATEGORIES, PALETTE))
+ACCENT = "#c1f574"
+ACCENT_2 = "#a38bff"
+TEXT_COLOR = "#a8adbf"
+TITLE_COLOR = "#f5f5fa"
+GRID_LINE_COLOR = "rgba(180, 190, 225, .12)"
+TOOLTIP_BG = "rgba(22, 23, 35, .98)"
+TOOLTIP_BORDER = "#414356"
 
 # 词云停用词（中文评论里的高频虚词与 Steam 噪声词）
 STOPWORDS = set(
@@ -51,3 +55,6 @@ STOPWORDS = set(
     作品 系列 部 个 种 款 买 卖 钱 价格 值 推荐 建议 希望 期待 目前 整体 来说 感觉 体验 方面 设计 系统
     """.split()
 )
+
+
+STOPWORDS.update("还有 需要 很多 不过 不能 只是 虽然 一点 这么 以及 一样 只能 那么 这种 可能 起来 其他 作为 这些 怎么 为什么 部分 甚至 不管 这样 所以 并且 有些 已经 还是".split())

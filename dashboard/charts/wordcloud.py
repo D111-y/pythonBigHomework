@@ -3,6 +3,7 @@
 from pyecharts import options as opts
 from pyecharts.charts import WordCloud
 
+from dashboard import config
 from dashboard.services.options import init_opts
 
 
@@ -21,9 +22,9 @@ def build(payload):
         title_opts=opts.TitleOpts(is_show=False),
         tooltip_opts=opts.TooltipOpts(
             is_show=True,
-            background_color="rgba(15, 23, 42, 0.92)",
-            border_color="rgba(56, 189, 248, 0.35)",
-            textstyle_opts=opts.TextStyleOpts(color="#e2e8f0", font_size=12),
+            background_color=config.TOOLTIP_BG,
+            border_color=config.TOOLTIP_BORDER,
+            textstyle_opts=opts.TextStyleOpts(color=config.TITLE_COLOR, font_size=12),
         ),
     )
     return cloud

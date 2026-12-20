@@ -28,9 +28,9 @@ def axis_opts(name="", **extra):
 def tooltip(trigger="axis"):
     return opts.TooltipOpts(
         trigger=trigger,
-        background_color="rgba(15, 23, 42, 0.92)",
-        border_color="rgba(56, 189, 248, 0.35)",
-        textstyle_opts=opts.TextStyleOpts(color="#e2e8f0", font_size=12),
+        background_color=config.TOOLTIP_BG,
+        border_color=config.TOOLTIP_BORDER,
+        textstyle_opts=opts.TextStyleOpts(color=config.TITLE_COLOR, font_size=12),
     )
 
 
@@ -64,6 +64,7 @@ def base_global_opts(title="", legend_show=True, datazoom=None, toolbox=True):
         ),
         "toolbox_opts": opts.ToolboxOpts(
             is_show=toolbox,
+            pos_left=None,
             pos_right="2%",
             pos_top="12%",
             feature={

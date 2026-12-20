@@ -146,15 +146,19 @@ def parse_year(text):
 
 
 def flatten(appid, d):
+    def yuan(cents):
+        # 商店可能只返回部分价格字段。缺价不得变成免费。
+        return cents / 100.0 if type(cents) is int and cents >= 0 else ""
+
     is_free = bool(d.get("is_free"))
     po = d.get("price_overview") or {}
     if is_free:
         price, initial, disc, cur = 0.0, 0.0, 0, "CNY"
     elif po:
-        price = po.get("final", 0) / 100.0
-        initial = po.get("initial", 0) / 100.0
-        disc = po.get("discount_percent", 0)
         cur = po.get("currency", "")
+        price = yuan(po.get("final")) if cur == "CNY" else ""
+        initial = yuan(po.get("initial")) if cur == "CNY" else ""
+        disc = po.get("discount_percent", "")
     else:
         price = initial = ""
         disc = cur = ""

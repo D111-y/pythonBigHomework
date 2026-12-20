@@ -138,11 +138,12 @@ def fetch_featured():
     for key in ("top_sellers", "new_releases", "specials", "coming_soon"):
         items = (d.get(key) or {}).get("items") or []
         for i, it in enumerate(items, 1):
+            cents = 0 if it.get("is_free") is True else it.get("final_price")
             out.append({
                 "list": key, "rank": i,
                 "appid": it.get("id"), "name": it.get("name"),
                 "discount_pct": it.get("discount_percent", 0),
-                "final_price": (it.get("final_price") or 0) / 100,
+                "final_price": cents / 100 if type(cents) is int and cents >= 0 else "",
             })
     print(f"  官方榜单: {len(out)} 条 （热销/新品/特惠/即将发售）")
     return out

@@ -2,132 +2,214 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Steam 六品类偏好 · 数据分析大屏</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0e0f16">
+  <title>GameScope · Steam 游戏市场洞察</title>
+  <link rel="icon" href="/static/art/alien.svg">
+  <link rel="stylesheet" href="/static/css/dashboard.css">
+  {% for file in ['vendor/echarts.min.js','vendor/echarts-wordcloud.min.js','js/api.js','js/charts.js','js/realtime.js','js/app.js'] %}
+  <script defer src="/static/{{ file }}"></script>
+  {% endfor %}
 </head>
+{% macro icon(name) -%}
+<svg class="icon" aria-hidden="true"><use href="/static/art/icons.svg#{{ name }}"></use></svg>
+{%- endmacro %}
+{% macro plot(id, label) -%}
+<div class="plot" id="box-{{ id }}">
+  <div class="chart" id="chart-{{ id }}" role="img" aria-label="{{ label }}"></div>
+  <div class="message" hidden></div>
+</div>
+{%- endmacro %}
+{% macro toggle(name, items, label) -%}
+<div class="switch" role="group" data-toggle="{{ name }}" aria-label="{{ label }}">
+  {% for value, text in items %}<button type="button" data-value="{{ value }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ text }}</button>{% endfor %}
+</div>
+{%- endmacro %}
+{% set pages = [('category','grid','品类概览'),('price','tag','价格分析'),('time','calendar','时间对比'),('wordcloud','chat','玩家口碑'),('online','pulse','在线监控'),('summary','book','研究总结')] %}
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <span class="logo">STEAM</span>
-      <div class="brand-text">
-        <h1>Steam 游戏市场品类偏好调研</h1>
-        <p>六品类 · 246 款样本 · wave1 采集批次</p>
+  <a href="#stage" class="skip">跳至图表</a>
+  <header class="mast">
+    <div class="wrap top">
+      <a class="brand" href="#category"><img src="/static/art/alien.svg" alt="">Game<span>Scope</span></a>
+      <nav role="tablist" aria-label="研究章节">
+        {% for id, symbol, title in pages %}
+        <button role="tab" data-tab="{{ id }}" id="tab-{{ id }}" aria-controls="panel-{{ id }}" aria-selected="{{ 'true' if loop.first else 'false' }}">{{ icon(symbol) }}{{ title }}</button>
+        {% endfor %}
+      </nav>
+      <div class="tools">
+        <button id="about" title="数据说明" aria-label="数据说明">{{ icon('database') }}<span>数据说明</span></button>
+        <button id="fullscreen" title="全屏" aria-label="全屏">{{ icon('expand') }}</button>
       </div>
-    </div>
-    <div class="meta">
-      <span class="pill" id="meta-batch">批次 —</span>
-      <span class="pill" id="meta-rule">规则 —</span>
-      <span class="pill" id="meta-time">—</span>
     </div>
   </header>
 
-  <section class="filters" aria-label="全局筛选">
-    <div class="filter-group">
-      <span class="filter-label">品类</span>
-      <div class="chips" id="category-chips"></div>
+  <main class="wrap">
+    <section class="hero">
+      <div class="overline"><i></i> STEAM MARKET RESEARCH</div>
+      <h1 id="heading">Steam 游戏市场洞察</h1>
+      <p id="subtitle">从玩家评价与在线人数，看六大游戏品类的市场表现</p>
+    </section>
+    <noscript>请启用 JavaScript 以使用交互图表。</noscript>
+    <div id="samples">
+      <section id="filters" aria-label="筛选分析样本">
+        <div class="chips" id="category-chips" role="group" aria-label="品类，可多选取并集"></div>
+        <div class="pickers">
+          <div class="years">{{ icon('calendar') }}<select id="year-from" aria-label="发行年份起点"></select><span>至</span><select id="year-to" aria-label="发行年份终点"></select></div>
+          <select id="price-band" aria-label="价格档"></select>
+          <select id="batch" aria-label="在线采样轮次" title="切换单款在线人数的采样轮次"></select>
+          <button type="button" id="reset" title="重置筛选" aria-label="重置筛选">{{ icon('rotate') }}重置</button>
+        </div>
+      </section>
+      <section class="metrics" id="kpis" aria-label="当前筛选的样本指标" aria-live="polite"></section>
     </div>
-    <div class="filter-group">
-      <label class="filter-label" for="year-from">发行年份</label>
-      <div class="year-range">
-        <select id="year-from"></select>
-        <span class="dash">—</span>
-        <select id="year-to"></select>
-      </div>
+    <div class="feedback" id="feedback" role="status" hidden><span id="status"></span><button id="retry">重试</button></div>
+    <div id="stage" tabindex="-1">
+      <section role="tabpanel" id="panel-category" aria-labelledby="tab-category" class="layout">
+        <article class="panel">
+          <div class="panel-head">
+            <h2>{{ icon('bars') }}品类热度与口碑</h2>
+            {{ toggle('metric', [('avg_online','平均值'),('median_online','中位数')], '在线人数统计方式') }}
+          </div>
+          <div class="note" id="baseline-note"></div>
+          {{ plot('category', '六品类在线人数与样本好评率') }}
+          <div class="insight">{{ icon('spark') }}<span id="insight-category"></span></div>
+        </article>
+        <article class="panel ranking">
+          <div class="panel-head"><h2>{{ icon('crown') }}头部游戏集中度</h2><span class="tiny">TOP 1 占比</span></div>
+          <div class="note">各品类中，在线人数最多的游戏占该类总人数的比例</div>
+          <div id="leaders"></div>
+        </article>
+        <article class="panel wide">
+          <div class="panel-head"><h2>{{ icon('table') }}六品类数据明细</h2><span class="tiny">按标签分组</span></div>
+          <div id="breakdown"></div>
+          <p class="caption" id="category-foot"></p>
+        </article>
+      </section>
+
+      <section role="tabpanel" id="panel-price" aria-labelledby="tab-price" class="layout" hidden>
+        <div class="bar wide">
+          <div class="row">{{ toggle('basis',[('current','现价'),('original','原价')],'价格口径') }}
+          <label class="check"><input type="checkbox" id="paid"> 仅分析付费游戏</label></div>
+          <span class="note">这两项只影响下方分析，顶部价格档始终按现价筛选。</span>
+        </div>
+        <article class="panel wide empty" id="price-empty" hidden></article>
+        <article class="panel" data-same-price hidden>
+          <h2>{{ icon('table') }}<span id="same-title"></span></h2>
+          <div class="insight">{{ icon('spark') }}<span id="same-note"></span></div>
+          <div id="same-games"></div>
+        </article>
+        <article class="panel" data-same-price hidden>
+          <h2>{{ icon('bars') }}各品类游戏数和好评率</h2>
+          <p class="note">横条表示游戏数，右侧为该品类的平均好评率。</p>
+          <div id="same-counts" class="bars"></div>
+          <p class="caption">同款可计入不同品类，分组款数不能直接相加。</p>
+        </article>
+        <article class="panel" data-varied-price>
+          <div class="panel-head"><h2>{{ icon('scatter') }}价格与好评率</h2><span class="tiny" id="price-n"></span></div>
+          <div class="note" id="price-axis"></div>
+          {{ plot('price_review','每款游戏的价格与好评率散点') }}
+          <div class="insight">{{ icon('spark') }}<span id="insight-price_review"></span></div>
+        </article>
+        <article class="panel" data-varied-price>
+          <h2>{{ icon('bars') }}各价格档平均好评率</h2>
+          <p class="note">每款游戏权重相同，样本量标在价格档旁</p>
+          <div id="bands" class="bars"></div>
+          <div class="note" id="paid-stats"></div>
+        </article>
+        <article class="panel" data-varied-price>
+          <h2>{{ icon('box') }}品类价格分布</h2>
+          {{ plot('price_box','各品类价格分布箱线图') }}
+          <p class="note" id="insight-price_box"></p>
+          <p class="caption">箱体覆盖中间 50% 的样本，须线表示最小值和最大值。少于 5 款不画箱体。</p>
+        </article>
+        <article class="panel" data-varied-price>
+          <h2>{{ icon('trend') }}分品类相关系数</h2>
+          <div id="correlations"></div>
+          <p class="caption">Pearson r 描述线性关联。样本不足 3 款或数值无变化时不计算。快照价格未必是玩家实际支付价。</p>
+        </article>
+      </section>
+
+      <section role="tabpanel" id="panel-time" aria-labelledby="tab-time" class="layout even" hidden>
+        <article class="panel wide">
+          <div class="panel-head"><h2>{{ icon('pulse') }}两轮在线人数对比</h2><span class="tiny">按游戏 ID 配对</span></div>
+          <p id="wave-window" class="note"></p>
+          <div id="paired"></div>
+          <div class="insight">{{ icon('spark') }}<span id="insight-paired"></span></div>
+        </article>
+        <article class="panel">
+          <div class="panel-head"><h2>{{ icon('grid') }}发行年份与品类</h2>
+          {{ toggle('mode',[('median','在线中位数'),('count','游戏数')],'热力图指标') }}</div>
+          <div class="note" id="year-note"></div>
+          {{ plot('year_heatmap','不同发行组的游戏数或在线中位数') }}
+          <p id="insight-year_heatmap" class="note"></p>
+          <p class="caption">同一时点的不同发行组可能有幸存者偏差。星号表示观测不足 3 款。</p>
+        </article>
+        <article class="panel">
+          <h2>{{ icon('calendar') }}评论月度分布</h2>
+          <div class="note">最近 18 个月 · 按评论发表时间（UTC）</div>
+          {{ plot('trend','评论数与样本好评率') }}
+          <p id="insight-trend" class="note"></p>
+          <p class="caption">每款取最近 100 条，末月仅到 12 月 3 日，不能外推市场趋势。月样本不足 10 条不显示好评率。</p>
+        </article>
+      </section>
+
+      <section role="tabpanel" id="panel-wordcloud" aria-labelledby="tab-wordcloud" class="layout even" hidden>
+        <article class="panel">
+          <div class="panel-head"><h2>{{ icon('chat') }}中文评论高频词</h2>
+          {{ toggle('sentiment',[('all','全部'),('positive','好评'),('negative','差评')],'词云评论类型') }}</div>
+          <div class="note">字号表示出现次数。仅统计至少 8 个字符的简体中文评论，按推荐标签分组。</div>
+          {{ plot('wordcloud','中文评论词云') }}
+          <div class="insight">{{ icon('spark') }}<span id="insight-wordcloud"></span></div>
+        </article>
+        <article class="panel">
+          <div class="panel-head"><h2>{{ icon('bars') }}好评与差评都在谈什么</h2><span class="tiny">评论覆盖率</span></div>
+          <p class="note">对照六个指定词。每组中提到该词的评论数除以该组评论总数，重复提及只计一次。</p>
+          <div id="topics"></div>
+          <p class="caption" id="topics-note"></p>
+        </article>
+        {% for key, label in [('positive','好评'), ('negative','差评')] %}
+        <article class="panel {{ key }}">
+          <div class="panel-head"><h2>{{ icon('chat') }}{{ label }}关键词</h2><span class="tiny" id="{{ key }}-n"></span></div>
+          <p class="note">按提及评论数排序，列出最多 10 个词。词云切换不影响两组对照。</p>
+          <div id="{{ key }}-words"></div>
+        </article>
+        {% endfor %}
+      </section>
+
+      <section role="tabpanel" id="panel-online" aria-labelledby="tab-online" class="layout" hidden>
+        <div class="metrics wide" id="stream-kpis"></div>
+        <article class="panel wide">
+          <div class="panel-head">
+            <h2>{{ icon('pulse') }}全球 Steam 在线人数 <span class="tiny" id="stream-state" role="status"></span></h2>
+            <div class="row">
+              <button class="action" id="start" disabled>开始回放</button>
+              <button class="outline" id="rewind">恢复全图</button>
+            </div>
+          </div>
+          <div class="note" id="stream-note"></div>
+          {{ plot('online','Steam 全站在线人数与滚动均值') }}
+          <div class="insight">{{ icon('spark') }}<span id="insight-online"></span></div>
+          <p class="caption">原始采样间隔 30 分钟，WebSocket 每秒回放 1 个观测点。后端计算最近 6 点的均值、相邻点变化率，变动幅度达到 4% 时提醒，数据与六品类统计相互独立。</p>
+        </article>
+      </section>
+
+      <section role="tabpanel" id="panel-summary" aria-labelledby="tab-summary" class="layout even" hidden>
+        <article class="panel wide"><h2>{{ icon('spark') }}研究发现与选品建议</h2>
+          <p class="note">以下结论使用完整分析样本，单轮指标取第一轮，跨期比较取两轮。查看完整分析将重置筛选。</p>
+          <div id="findings"></div>
+        </article>
+        <article class="panel"><h2>{{ icon('database') }}样本如何选取</h2><div class="prose" id="sample-method"></div></article>
+        <article class="panel"><h2>{{ icon('book') }}如何理解结果</h2><div class="prose">
+          <p>六类名单允许重叠，全局按游戏去重。样本来自入选榜单，无法估算整个市场的份额。</p>
+          <p>近期评论覆盖的时长因游戏而异。在线人数是观测时点的数值，无法直接推断销量、利润或长期增长。</p>
+        </div></article>
+      </section>
     </div>
-    <div class="filter-group">
-      <label class="filter-label" for="price-band">价格档</label>
-      <select id="price-band"></select>
-    </div>
-    <div class="filter-group">
-      <label class="filter-label" for="batch">批次</label>
-      <select id="batch"></select>
-    </div>
-    <div class="filter-actions">
-      <button type="button" class="btn ghost" id="reset">重置筛选</button>
-      <span class="status" id="status" role="status" aria-live="polite"></span>
-    </div>
-  </section>
-
-  <section class="kpis" id="kpis" aria-label="核心指标"></section>
-
-  <main class="grid">
-    <article class="card span-2" data-chart="category">
-      <header class="card-head">
-        <h2>六品类口碑与热度对比</h2>
-        <span class="tag">Q1 · 柱状 + 折线双轴</span>
-      </header>
-      <div class="chart-box"><div class="chart" id="chart-category"></div></div>
-      <p class="insight" id="insight-category">加载中…</p>
-    </article>
-
-    <article class="card" data-chart="price_review">
-      <header class="card-head">
-        <h2>价格与口碑关系</h2>
-        <span class="tag">Q2 · 散点</span>
-      </header>
-      <div class="chart-box"><div class="chart" id="chart-price_review"></div></div>
-      <p class="insight" id="insight-price_review">加载中…</p>
-    </article>
-
-    <article class="card" data-chart="price_box">
-      <header class="card-head">
-        <h2>各品类价格分布</h2>
-        <span class="tag">Q2 · 箱线图</span>
-      </header>
-      <div class="chart-box"><div class="chart" id="chart-price_box"></div></div>
-      <p class="insight" id="insight-price_box">加载中…</p>
-    </article>
-
-    <article class="card" data-chart="year_heatmap">
-      <header class="card-head">
-        <h2>发行年份 × 品类 样本分布</h2>
-        <span class="tag">Q3 · 热力图</span>
-      </header>
-      <div class="chart-box"><div class="chart" id="chart-year_heatmap"></div></div>
-      <p class="insight" id="insight-year_heatmap">加载中…</p>
-    </article>
-
-    <article class="card" data-chart="trend">
-      <header class="card-head">
-        <h2>月度评论量与好评率趋势</h2>
-        <span class="tag">Q3 · 时间序列</span>
-      </header>
-      <div class="chart-box"><div class="chart" id="chart-trend"></div></div>
-      <p class="insight" id="insight-trend">加载中…</p>
-    </article>
-
-    <article class="card span-2" data-chart="wordcloud">
-      <header class="card-head">
-        <h2>中文评论高频词</h2>
-        <span class="tag">jieba 分词 · 词云</span>
-      </header>
-      <div class="chart-box"><div class="chart chart-wide" id="chart-wordcloud"></div></div>
-      <p class="insight" id="insight-wordcloud">加载中…</p>
-    </article>
+    <footer><span>GameScope &nbsp; / &nbsp; Steam 六品类调研</span><span id="source"></span></footer>
   </main>
-
-  <section class="card realtime" aria-label="实时监控专区">
-    <header class="card-head">
-      <h2>实时监控专区</h2>
-      <span class="tag warn">W5 接入 WebSocket · 当前为离线快照</span>
-    </header>
-    <div class="chart-box"><div class="chart chart-wide" id="chart-online"></div></div>
-    <p class="insight" id="insight-online">加载中…</p>
-    <p class="hint" id="realtime-hint">
-      当前展示 spider/realtime 采到的全球在线快照；W5 会把同一区域换成 WebSocket 推送 + 滑动窗口均值 / 阈值告警，节流 1s 刷新。
-    </p>
-  </section>
-
-  <footer class="footer">
-    <span>数据来源：Steam 商店公开页面（spider/）→ 清洗层 data/clean/（wave1）</span>
-    <span>口径：好评率 0–100；多品类游戏在各品类分别计入；详情缺失的 16 款不参与价格与年份筛选</span>
-  </footer>
-
-  <script src="{{ url_for('static', filename='vendor/echarts.min.js') }}"></script>
-  <script src="{{ url_for('static', filename='vendor/echarts-wordcloud.min.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/api.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/charts.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+  <dialog id="method">
+    <div class="panel-head"><h2>{{ icon('database') }}数据说明</h2><form method="dialog"><button aria-label="关闭">{{ icon('close') }}</button></form></div>
+    <div class="prose" id="method-copy"></div>
+  </dialog>
 </body>
 </html>
