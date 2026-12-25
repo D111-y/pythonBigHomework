@@ -33,7 +33,7 @@
   {% for value, text in items %}<button type="button" data-value="{{ value }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ text }}</button>{% endfor %}
 </div>
 {%- endmacro %}
-{% set pages = [('category','grid','品类概览'),('price','tag','价格分析'),('time','calendar','时间对比'),('wordcloud','chat','玩家口碑'),('online','pulse','在线监控'),('summary','book','项目总结')] %}
+{% set pages = [('category','grid','品类概览'),('price','tag','价格分析'),('time','calendar','时间对比'),('wordcloud','chat','玩家口碑'),('online','pulse','实时监控'),('summary','book','项目总结')] %}
 <body>
   <a href="#stage" class="skip">跳至图表</a>
   <header class="mast">
@@ -160,10 +160,16 @@
               <button class="outline" id="rewind">恢复全图</button>
             </div>
           </div>
+          <div class="stream-facts" role="note" aria-label="实时监控数据定位与流式计算说明">
+            <span class="stream-tag primary">本地模拟流</span>
+            <span class="stream-tag">历史快照回放</span>
+            <span class="stream-tag boundary">非当前实时数据</span>
+            <span class="stream-calc">后端流式计算：6 点滑动均值 · 相邻变化率 · ±4% 阈值告警</span>
+          </div>
           <div class="note" id="stream-note"></div>
           {{ plot('online','Steam 全站在线人数与滚动均值') }}
           {{ analysis('online', '全球 Steam 在线人数') }}
-          <p class="caption">原始采样间隔 30 分钟，WebSocket 每秒回放 1 个观测点。后端计算最近 6 点的均值、相邻点变化率，变动幅度达到 4% 时提醒，数据与六品类统计相互独立。</p>
+          <p class="caption">本地模拟流：原始间隔 30 分钟，FastAPI WebSocket 每秒回放 1 个观测点。每个连接独立维护长度为 6 的 deque，由后端计算最近 6 点均值与相邻变化率，幅度达到 4% 时触发告警；前端最多每秒刷新一次、平滑更新，断线后按已绘制游标续播。本页只回放已保存快照，不代表 Steam 当前实时在线人数。</p>
         </article>
       </section>
 

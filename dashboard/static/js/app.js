@@ -6,7 +6,7 @@
     price: ["价格越高，评价就越好吗？", "用散点、价格档条形与箱线图，比较价格、好评率和品类差异", ["price_review", "price_box"]],
     time: ["发行年份与评论时间，能说明长期趋势吗？", "对照不同发行组的热度差异与最近 18 个月的评论结构", ["year_heatmap", "trend"]],
     wordcloud: ["玩家在好评与差评里，都在谈什么？", "切换全部、好评与差评，查看不同评论群体的高频词", ["wordcloud"]],
-    online: ["Steam 全球在线水位如何波动？", "WebSocket 历史回放 · 2026 年 12 月 3–6 日全站观测，与品类筛选独立", ["online"]],
+    online: ["Steam 全球在线水位如何波动？", "本地模拟流 · WebSocket 逐秒回放 2026 年 12 月 3–6 日全站快照，非当前实时数据", ["online"]],
     summary: ["项目总结", "基于完整样本，回答什么游戏、什么价格、什么类型更适合大众", []]
   };
   const sections = {
@@ -146,7 +146,7 @@
       ["最低在线", fmt(low), timestamps[v.indexOf(low)]], ["末次在线", fmt(v.at(-1)), timestamps.at(-1)]
     ]);
     setAnalysis("online", history.analysis);
-    $("stream-note").textContent = timestamps[0] + " 至 " + timestamps.at(-1) + " · 北京时间";
+    $("stream-note").textContent = "历史快照全图 · " + timestamps[0] + " 至 " + timestamps.at(-1) + " · 北京时间";
     $("start").disabled = false;
     $("rewind").disabled = false;
     Charts.render("online", history);
@@ -173,7 +173,7 @@
         ["滚动均值", fmt(p.rolling_mean), "最近 " + Math.min(6, p.seq) + " 个观测点"],
         ["相邻点变化", p.change_pct == null ? "—" : signed(p.change_pct) + "%", p.alert ? "触发波动提醒" : "阈值 ±" + p.alert_threshold_pct + "%"]
       ]);
-      $("stream-note").textContent = "当前展示最近 " + frames.length + " 个观测点 · 北京时间";
+      $("stream-note").textContent = "本地模拟流 · 当前展示最近 " + frames.length + " 个观测点 · 北京时间";
       const movement = p.change_pct == null ? "暂无相邻变化" :
         "相邻变化 " + signed(p.change_pct) + "%" + (p.alert ?
           "，触发 ±" + p.alert_threshold_pct + "% 波动提醒" :
@@ -442,7 +442,7 @@
       $("method-copy").innerHTML = method +
         "<p>2026 年 12 月 3 日采集近期评论，12 月 5 日采集价格。单款在线人数使用 Steam 官方接口，按北京时间记录。</p><p>" +
         meta.batches.map(b => esc(day(b)) + "　" + b.count + " 款").join("<br>") +
-        "</p><p>在线轮次只影响单款在线指标，历史快照与回放独立于筛选。清洗规则 " + esc(response.meta.rule_version) + "。</p>";
+        "</p><p>在线轮次只影响单款在线指标。实时监控页采用本地模拟流，按秒回放已保存的全站历史快照，不代表 Steam 当前实时数据。清洗规则 " + esc(response.meta.rule_version) + "。</p>";
       $("source").textContent = "Steam 公开数据　·　2026 年 12 月　·　" + response.meta.rule_version;
       ready = true;
       refresh();

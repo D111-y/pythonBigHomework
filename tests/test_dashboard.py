@@ -315,6 +315,15 @@ class DashboardTests(unittest.TestCase):
         self.assertNotIn("insight-", script)
         self.assertIn('setAnalysis("online"', script)
 
+    def test_realtime_section_declares_local_simulated_stream(self):
+        page = self.client.get("/").get_data(as_text=True)
+        self.assertIn('data-tab="online"', page)
+        for text in ("实时监控", "本地模拟流", "历史快照回放", "非当前实时数据",
+                     "滑动均值", "相邻变化率", "阈值告警", "deque"):
+            self.assertIn(text, page)
+        script = Path("dashboard/static/js/app.js").read_text(encoding="utf-8")
+        self.assertIn("本地模拟流 · WebSocket 逐秒回放", script)
+
     def test_every_chart_has_four_part_analysis_with_live_numbers(self):
         category = self.query("analysis/category")["analysis"]
         self.assertAnalysis(category)

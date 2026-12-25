@@ -90,6 +90,11 @@ h2 .icon { color:var(--purple); width:21px; height:21px }
 .note,.caption { color:var(--muted);font-size:15px;line-height:1.7 }
 .caption { color:var(--dim);font-size:14px }
 .tiny { display:inline-block; font-size:14px; padding:3px 9px; border-radius:6px; background:#242534; color:#bfc1d7;font-weight:500 }
+.stream-facts { display:flex; align-items:center; flex-wrap:wrap; gap:7px; }
+.stream-tag { display:inline-flex; align-items:center; min-height:27px; padding:1px 9px; border:1px solid #36384a; border-radius:6px; background:#1e202c; color:#c9ccde; font-size:14px; line-height:1.45 }
+.stream-tag.primary { color:var(--lime); border-color:#465a35; background:#202a18; font-weight:650 }
+.stream-tag.boundary { color:#ffd5a2; border-color:#5a4632; background:#2c2219 }
+.stream-calc { margin-left:auto; color:var(--dim); font-size:14px; line-height:1.5; text-align:right }
 .switch { display:flex; background:#101119; padding:3px; border-radius:9px; gap:2px;border:1px solid #292a37 }
 .switch button { color:#a4a7bc;padding:4px 13px; border-radius:6px; font-size:14px; font-weight:550 }
 .switch button[aria-pressed="true"] { background:#37324e;color:#d1bfff }
@@ -261,6 +266,9 @@ footer { padding:20px 0 28px;gap:10px;justify-content:space-between;color:var(--
   .switch button { padding:4px 8px }
   .panel-head { gap:7px }
   .note,.caption,.insight { font-size:14px }
+  .stream-facts { gap:6px }
+  .stream-tag,.stream-calc { font-size:13px }
+  .stream-calc { width:100%; margin-left:0; text-align:left }
   .pickers { width:100%;display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);gap:6px }
   .years { padding-left:5px }
   .years select { flex:1;padding-left:4px;padding-right:13px;background-position:right 1px center;font-size:14px }
