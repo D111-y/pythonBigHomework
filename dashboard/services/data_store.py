@@ -286,7 +286,24 @@ class DataStore:
                             f"{head['leader']}占 {head['share_pct']}%。"
                         )
                 if balanced_cats:
-                    conclusion += "两项兼顾的是" + "、".join(balanced_cats) + "，不是单项第一。"
+                    top_names = {top_metric["category"], top_rate["category"]}
+                    if all(name not in top_names for name in balanced_cats):
+                        conclusion += "两项兼顾的是" + "、".join(balanced_cats) + "，不是单项第一。"
+                    else:
+                        notes = []
+                        for name in balanced_cats:
+                            if name == top_metric["category"] == top_rate["category"]:
+                                notes.append(f"{name}同时是两项第一")
+                            elif name == top_metric["category"]:
+                                notes.append(f"{name}同时是{label}第一")
+                            elif name == top_rate["category"]:
+                                notes.append(f"{name}同时是好评率第一")
+                            else:
+                                notes.append(f"{name}不是单项第一")
+                        conclusion += (
+                            "两项兼顾的是" + "、".join(balanced_cats) +
+                            "，其中" + "；".join(notes) + "。"
+                        )
 
                 metric_note = (
                     "当前按平均在线，头部单品会抬高品类热度；切到在线中位数可看典型游戏的体量。"
@@ -457,17 +474,42 @@ class DataStore:
                     "但这是样本内的线性关联，不能当成涨价就能提升口碑的证据。"
                 )
             r2 = corr * corr * 100
+            if r2 >= 10:
+                explained = (
+                    f"r²≈{r2:.1f}%，在本样本内线性关系能解释约 {r2:.1f}% 的好评率差异"
+                    + ("，仍有大部分差异未被这个线性关系解释。" if r2 < 50 else "。")
+                )
+            else:
+                explained = f"r²≈{r2:.1f}%，线性关系能解释的差异很少。"
             judgment = (
-                f"r²≈{r2:.1f}%，线性关系能解释的好评率差异有限。"
+                explained +
                 "这是一轮采样的横截面，不是调价实验；品类、品质、折扣、受众和上线时间"
                 "会一起影响价格与口碑。"
             )
-            split = [row for row in cat_rows if row["r"] is not None and row["count"] >= 10]
-            if split:
-                extreme = max(split, key=lambda row: abs(row["r"]))
+            if len(games) < 10:
                 judgment += (
-                    f"按品类拆开后，{extreme['category']}的 r = {extreme['r']:.3f}"
-                    f"（{extreme['count']} 款），不同品类的方向和强度并不一致。"
+                    f"当前只有 {len(games)} 款样本，r 和 r² 对个别点敏感，不能视为总体规律。"
+                )
+            split = [row for row in cat_rows if row["r"] is not None and row["count"] >= 10]
+            if len(split) >= 2:
+                extreme = max(split, key=lambda row: abs(row["r"]))
+                signs = {1 if row["r"] > 0 else -1 for row in split if row["r"] != 0}
+                if len(signs) > 1:
+                    direction_note = "不同品类的相关方向并不一致。"
+                elif signs:
+                    direction_note = "可估计的品类相关方向一致，但各品类的 r 仍应分别解读。"
+                else:
+                    direction_note = "各品类的 r 都在 0 附近，未见稳定的线性方向。"
+                judgment += (
+                    f"按品类拆开后，{extreme['category']}的绝对相关最强"
+                    f"（r = {extreme['r']:.3f}，{extreme['count']} 款）；{direction_note}"
+                )
+            elif len(split) == 1:
+                only = split[0]
+                judgment += (
+                    f"按品类拆开后，只有{only['category']}达到 10 款样本门槛并可估计"
+                    f"（r = {only['r']:.3f}，{only['count']} 款），"
+                    "没有第二个品类可作方向或强度对照。"
                 )
             direction_text = (
                 f"不要用这个 r 直接决定涨价或降价。研发上先把内容完成度和首发稳定性做好，"
@@ -647,17 +689,30 @@ class DataStore:
                     f"{lowest['category']}最低：¥{lowest['box'][2]:,.2f}"
                     f"（¥{lowest['box'][1]:,.2f}–¥{lowest['box'][3]:,.2f}，{lowest['count']} 款）。"
                 )
-                low_names = "、".join(row["category"] for row in ordered[:2])
-                high_names = "、".join(row["category"] for row in reversed(ordered[-2:]))
-                ratio_text = (
-                    f"最高中位价约为最低的 {highest['box'][2] / lowest['box'][2]:.1f} 倍。"
-                    if lowest["box"][2] > 0 else ""
-                )
-                conclusion = (
-                    f"品类价格带明显分层：{low_names}相对偏低，{high_names}位于高位。"
-                    + ratio_text +
-                    "定价要先匹配目标品类的内容体量和玩家预期，不能套用全站统一价格。"
-                )
+                low_mid, high_mid = lowest["box"][2], highest["box"][2]
+                gap_pct = (high_mid - low_mid) * 100 / low_mid if low_mid > 0 else None
+                advice = "定价要先匹配目标品类的内容体量和玩家预期，不能套用全站统一价格。"
+                if high_mid == low_mid:
+                    conclusion = (
+                        f"中位{column}最高与最低相同（均为 ¥{high_mid:,.2f}），"
+                        "看不出品类价格带差异。" + advice
+                    )
+                elif gap_pct is not None and gap_pct < 10:
+                    conclusion = (
+                        f"中位{column}最高的是{highest['category']}（¥{high_mid:,.2f}），"
+                        f"最低的是{lowest['category']}（¥{low_mid:,.2f}），仅相差 {gap_pct:.1f}%；"
+                        "不能据此认定品类价格带明显分层。" + advice
+                    )
+                else:
+                    ratio_text = (
+                        f"最高中位价约为最低的 {high_mid / low_mid:.1f} 倍。"
+                        if low_mid > 0 else "最低中位价为 0，无法计算倍率。"
+                    )
+                    conclusion = (
+                        f"中位{column}最高的是{highest['category']}（¥{high_mid:,.2f}），"
+                        f"最低的是{lowest['category']}（¥{low_mid:,.2f}）。"
+                        + ratio_text + advice
+                    )
 
             judgment = (
                 "箱线只描述样本分布，不说明价格合理或能卖得动。每个品类至少要有 5 款才展示，"
@@ -845,12 +900,19 @@ class DataStore:
         counts = grouped["size"].tolist()
         rates = [ratio(p, c) if c >= 10 else None for p, c in zip(grouped["sum"], counts)]
         total = sum(counts)
-        text = (f"图中覆盖 {total:,} 条评论，最后两个月占 {ratio(sum(counts[-2:]), total)}%。"
-                " 样本集中在近期，不能据此推断长期趋势。") if total else "近 18 个月无评论。"
+        two_share = ratio(sum(counts[-2:]), total)
+        if total:
+            recent_text = (
+                "样本集中在近期，不能据此推断长期趋势。"
+                if two_share is not None and two_share >= 50 else
+                "最后两个月的评论占比不足一半，不能据此推断长期趋势。"
+            )
+            text = f"图中覆盖 {total:,} 条评论，最后两个月占 {two_share}%。 {recent_text}"
+        else:
+            text = "近 18 个月无评论。"
         months = [str(p) for p in idx] if total else []
         if total:
             peak_index = max(range(len(counts)), key=lambda i: counts[i])
-            two_share = ratio(sum(counts[-2:]), total)
             data_text = (
                 f"近 18 个月共 {total:,} 条有日期的评论，峰值在 {months[peak_index]}"
                 f"（{counts[peak_index]:,} 条）；最后两个月合计占 {two_share}%。"
@@ -867,13 +929,40 @@ class DataStore:
                     f" 月样本至少 10 条时，好评率在 {min(valid_rates):.1f}%–"
                     f"{max(valid_rates):.1f}% 之间，{last_rate}"
                 )
-                rate_conclusion = "；好评率也存在明显月度波动。"
+                if len(valid_rates) == 1:
+                    rate_conclusion = "；只有 1 个月达到 10 条门槛，无法判断月度好评率波动。"
+                elif min(valid_rates) == max(valid_rates):
+                    rate_conclusion = (
+                        f"；达到 10 条门槛的 {len(valid_rates)} 个月里，好评率均为 "
+                        f"{valid_rates[0]:.1f}%，没有可见的月度波动。"
+                    )
+                else:
+                    rate_conclusion = (
+                        f"；达到 10 条门槛的 {len(valid_rates)} 个月里，好评率在 "
+                        f"{min(valid_rates):.1f}%–{max(valid_rates):.1f}% 之间，"
+                        "存在月度差异，但不能据此判断长期趋势。"
+                    )
             else:
                 rate_conclusion = "；但月样本不足以判断好评率变化。"
+            if two_share is not None and two_share >= 50:
+                volume_conclusion = (
+                    f"评论量主要集中在最后两个月（{two_share}%）；这首先是近期样本窗口"
+                    "（每款截取最近 100 条）的结果，不能读成玩家兴趣在快速上升"
+                )
+            elif peak_index >= len(counts) - 2:
+                volume_conclusion = (
+                    f"最后两个月合计占 {two_share}%，峰值出现在 {months[peak_index]}"
+                    f"（{counts[peak_index]:,} 条）；近期样本较多不等于玩家兴趣在持续上升"
+                )
+            else:
+                volume_conclusion = (
+                    f"评论量并未集中在最后两个月（合计 {two_share}%），峰值出现在 "
+                    f"{months[peak_index]}（{counts[peak_index]:,} 条）；"
+                    "不能把样本窗口内的月度起伏读成玩家兴趣在持续上升"
+                )
             trend_analysis = analysis_section(
                 data_text,
-                f"评论量高度集中在最后两个月（{two_share}%），图上的陡增首先是近期样本窗口的结果，"
-                "不能读成玩家兴趣在快速上升" + rate_conclusion,
+                volume_conclusion + rate_conclusion,
                 "每款游戏只取最近 100 条评论，最近月份天然更容易累积样本，末月只到 12 月 3 日；"
                 "月样本少于 10 条不显示好评率。不同月份的游戏构成会变化，单月好评率是混合值，"
                 "不能当作同一批游戏的口碑趋势。",

@@ -231,6 +231,13 @@
     $("retry").hidden = !error;
   }
 
+  function fullscreenFailed() {
+    const note = "浏览器未允许全屏，可使用 F11。";
+    if (!$("feedback").hidden && $("feedback").classList.contains("error")) {
+      if (!$("status").textContent.includes(note)) $("status").textContent += " " + note;
+    } else feedback(note);
+  }
+
   function parameters() {
     return {
       category_ids: selected.join(","), release_year_from: $("year-from").value,
@@ -337,8 +344,10 @@
     resetFilters();
     navigate(id);
     window.scrollTo(0, 0);
+    tabs.find(tab => tab.dataset.tab === id)?.focus({ preventScroll: true });
   });
   document.querySelector("nav").addEventListener("keydown", e => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     const i = tabs.indexOf(e.target);
     const indices = { ArrowLeft: i - 1, ArrowRight: i + 1, ArrowUp: i - 1, ArrowDown: i + 1, Home: 0, End: tabs.length - 1 };
     if (!Object.hasOwn(indices, e.key)) return;
@@ -414,11 +423,12 @@
   }
 
   $("about").onclick = () => $("method").showModal();
+  $("skip-link").onclick = () => $("stage").focus();
   $("fullscreen").onclick = async () => {
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
       else await document.documentElement.requestFullscreen();
-    } catch { feedback("浏览器未允许全屏，可使用 F11。"); }
+    } catch { fullscreenFailed(); }
   };
   document.addEventListener("fullscreenchange", () => {
     const label = document.fullscreenElement ? "退出全屏" : "全屏";

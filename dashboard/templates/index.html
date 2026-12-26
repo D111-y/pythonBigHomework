@@ -35,7 +35,7 @@
 {%- endmacro %}
 {% set pages = [('category','grid','品类概览'),('price','tag','价格分析'),('time','calendar','时间对比'),('wordcloud','chat','玩家口碑'),('online','pulse','实时监控'),('summary','book','项目总结')] %}
 <body>
-  <a href="#stage" class="skip">跳至图表</a>
+  <button type="button" class="skip" id="skip-link">跳至图表</button>
   <header class="mast">
     <div class="wrap top">
       <a class="brand" href="#category"><img src="/static/art/alien.svg" alt="">Game<span>Scope</span></a>

@@ -75,6 +75,15 @@ class DashboardTests(unittest.TestCase):
                 self.assertEqual(points["type"], "scatter")
                 self.assertEqual(dict(points["data"]), {r["category"]: r["positive_rate_pct"] for r in rows})
 
+    def test_category_median_leader_is_not_called_a_non_leader(self):
+        median = self.query("analysis/category", metric="median_online")["analysis"]["conclusion"]
+        self.assertIn("热度领先的是沙盒类", median)
+        self.assertIn("其中沙盒类同时是在线中位数第一", median)
+        self.assertNotIn("沙盒类，不是单项第一", median)
+        # 平均在线口径下，兼顾项并不是任一单项第一，保留原来的限定语。
+        average = self.query("analysis/category")["analysis"]["conclusion"]
+        self.assertIn("两项兼顾的是沙盒类，不是单项第一", average)
+
     def test_missing_category_values_stay_null_and_real_zero_survives(self):
         empty = self.query(SUMMARY, **NO_MATCH)
         self.assertEqual(empty["games_count"], 0)
@@ -140,6 +149,29 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(original["x_name"], "原价")
         self.assertAlmostEqual(original["r"], -.221, places=3)
 
+    def test_price_review_r_squared_wording_matches_measured_fit(self):
+        small = self.query("analysis/price-review", category_ids="开放世界", price_band="0-50")
+        self.assertEqual(small["count"], 3)
+        judgment = small["analysis"]["judgment"]
+        self.assertIn("r²≈100.0%", judgment)
+        self.assertIn("能解释约 100.0% 的好评率差异", judgment)
+        self.assertNotIn("差异有限", judgment)
+        self.assertIn("当前只有 3 款样本", judgment)
+
+        medium = self.query(
+            "analysis/price-review", category_ids="开放世界", release_year_to=2019
+        )["analysis"]["judgment"]
+        self.assertIn("r²≈47.1%", medium)
+        self.assertIn("仍有大部分差异未被这个线性关系解释", medium)
+
+    def test_price_review_does_not_invent_cross_category_comparison_for_one_group(self):
+        single = self.query("analysis/price-review", category_ids="开放世界")["analysis"]["judgment"]
+        self.assertNotIn("不同品类的方向和强度并不一致", single)
+        self.assertIn("只有开放世界达到 10 款样本门槛", single)
+        self.assertIn("没有第二个品类", single)
+        full = self.query("analysis/price-review")["analysis"]["judgment"]
+        self.assertIn("不同品类的相关方向并不一致", full)
+
     def test_single_category_uses_matched_labels_in_both_price_charts(self):
         params = {"category_ids": "开放世界"}
         scatter = self.query("analysis/price-review", **params)["option"]["series"]
@@ -150,6 +182,25 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(box["counts"], [45])
         self.assertEqual(box["option"]["xAxis"][0]["data"], ["开放世界"])
         self.assertNotIn("最高", box["insight"])
+
+    def test_price_box_conclusion_matches_group_count_and_gap(self):
+        two = self.query("analysis/price-distribution", category_ids="卡牌类,沙盒类")
+        conclusion = two["analysis"]["conclusion"]
+        self.assertIn("最高的是沙盒类（¥81.50）", conclusion)
+        self.assertIn("最低的是卡牌类（¥39.50）", conclusion)
+        self.assertIn("约为最低的 2.1 倍", conclusion)
+        self.assertNotIn("相对偏低", conclusion)
+        self.assertNotIn("位于高位", conclusion)
+
+        three = self.query("analysis/price-distribution", category_ids="卡牌类,沙盒类,体育类")
+        self.assertNotIn("相对偏低", three["analysis"]["conclusion"])
+        self.assertNotIn("位于高位", three["analysis"]["conclusion"])
+
+        near = self.query("analysis/price-distribution", category_ids="体育类,开放世界")
+        close = near["analysis"]["conclusion"]
+        self.assertIn("仅相差 0.4%", close)
+        self.assertIn("不能据此认定品类价格带明显分层", close)
+        self.assertNotIn("约为最低的 1.0 倍", close)
 
     def test_year_filter_and_heatmap_measure(self):
         for mode, dimension in [("median", 4), ("count", 3)]:
@@ -167,6 +218,25 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual((len(counts["data"]), sum(counts["data"])), (18, 23931))
         for n, (_, rate) in zip(counts["data"], rates["data"], strict=True):
             self.assertEqual(rate is None, n < 10)
+
+    def test_monthly_trend_wording_matches_the_distribution_and_rates(self):
+        sparse = self.query("analysis/time-trend", category_ids=ROGUE, release_year_to=2017)
+        self.assertIn("最后两个月占 8.0%", sparse["insight"])
+        self.assertNotIn("样本集中在近期", sparse["insight"])
+        self.assertIn("不能据此推断长期趋势", sparse["insight"])
+        self.assertNotIn("高度集中", sparse["analysis"]["conclusion"])
+        self.assertNotIn("陡增", sparse["analysis"]["conclusion"])
+        self.assertIn("合计 8.0%", sparse["analysis"]["conclusion"])
+        self.assertIn("2026-06", sparse["analysis"]["conclusion"])
+
+        flat = self.query(
+            "analysis/time-trend", price_band="100+",
+            release_year_from=2020, release_year_to=2021,
+        )["analysis"]["conclusion"]
+        self.assertIn("100.0%", flat)
+        self.assertNotIn("明显月度波动", flat)
+        self.assertIn("好评率均为 87.3%", flat)
+        self.assertIn("没有可见的月度波动", flat)
 
     def test_comparison_uses_the_same_games_from_both_waves(self):
         waves = self.query("analysis/comparison")
@@ -420,6 +490,42 @@ class DashboardTests(unittest.TestCase):
         self.assertRegex(css, r"\.analysis-item \{[^}]*grid-template-columns:86px")
         self.assertIn("fontSize: narrow ? 13 : 14", script)
         self.assertIn("sizeRange: [15, narrow ? 42 : 58]", script)
+
+    def test_tab_keyboard_handler_ignores_browser_modifier_shortcuts(self):
+        script = Path("dashboard/static/js/app.js").read_text(encoding="utf-8")
+        self.assertIn(
+            "if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;", script
+        )
+
+    def test_skip_link_is_history_neutral_and_moves_focus(self):
+        page = self.client.get("/").get_data(as_text=True)
+        script = Path("dashboard/static/js/app.js").read_text(encoding="utf-8")
+        self.assertIn(
+            '<button type="button" class="skip" id="skip-link">跳至图表</button>', page
+        )
+        self.assertNotIn('href="#stage"', page)
+        self.assertIn('$("skip-link").onclick = () => $("stage").focus();', script)
+
+    def test_fullscreen_failure_preserves_existing_load_error(self):
+        script = Path("dashboard/static/js/app.js").read_text(encoding="utf-8")
+        self.assertIn("function fullscreenFailed() {", script)
+        self.assertIn(
+            'if (!$("feedback").hidden && $("feedback").classList.contains("error")) {',
+            script,
+        )
+        self.assertIn(
+            'if (!$("status").textContent.includes(note)) $("status").textContent += " " + note;',
+            script,
+        )
+        self.assertIn("} else feedback(note);", script)
+        self.assertNotIn('catch { feedback("浏览器未允许全屏，可使用 F11。"); }', script)
+
+    def test_summary_jump_focuses_the_target_tab(self):
+        script = Path("dashboard/static/js/app.js").read_text(encoding="utf-8")
+        self.assertIn(
+            "tabs.find(tab => tab.dataset.tab === id)?.focus({ preventScroll: true });",
+            script,
+        )
 
     def test_bad_filters_return_json_400(self):
         cases = [
