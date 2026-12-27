@@ -79,10 +79,25 @@ class DashboardTests(unittest.TestCase):
         median = self.query("analysis/category", metric="median_online")["analysis"]["conclusion"]
         self.assertIn("热度领先的是沙盒类", median)
         self.assertIn("其中沙盒类同时是在线中位数第一", median)
-        self.assertNotIn("沙盒类，不是单项第一", median)
-        # 平均在线口径下，兼顾项并不是任一单项第一，保留原来的限定语。
+        self.assertNotIn("不是单项第一", median)
+        # 平均在线口径下，兼顾项没有单项第一：直接写出两项名次，不再用“不是单项第一”。
         average = self.query("analysis/category")["analysis"]["conclusion"]
-        self.assertIn("两项兼顾的是沙盒类，不是单项第一", average)
+        self.assertIn("两项兼顾的是沙盒类：平均在线第 2、好评率第 3。", average)
+        self.assertNotIn("不是单项第一", average)
+
+    def test_category_balanced_ranks_follow_the_selected_filters(self):
+        cases = [
+            ({}, "两项兼顾的是沙盒类：平均在线第 2、好评率第 3。"),
+            ({"metric": "median_online"}, "两项兼顾的是沙盒类，其中沙盒类同时是在线中位数第一。"),
+            ({"batch_range": "wave2", "price_band": "50-100"}, "两项兼顾的是卡牌类：平均在线第 3、好评率第 2。"),
+            ({"price_band": "0-50", "category_ids": "沙盒类,开放世界"},
+             "两项兼顾的是沙盒类，其中沙盒类同时是两项第一。"),
+        ]
+        for params, expected in cases:
+            with self.subTest(**params):
+                conclusion = self.query("analysis/category", **params)["analysis"]["conclusion"]
+                self.assertIn(expected, conclusion)
+                self.assertNotIn("不是单项第一", conclusion)
 
     def test_missing_category_values_stay_null_and_real_zero_survives(self):
         empty = self.query(SUMMARY, **NO_MATCH)

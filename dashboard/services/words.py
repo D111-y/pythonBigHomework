@@ -1,17 +1,52 @@
 """按评论分词并缓存，覆盖率分母为同一方向的全部有效简中评论。"""
 from collections import Counter
 from functools import lru_cache
+import logging
 import re
+import threading
+import warnings
 
 from dashboard.config import STOPWORDS
 
 # 固定对照相同的词，避免随着品类或推荐方向切换而改变主题定义。
 TOPICS = ("剧情", "角色", "战斗", "难度", "地图", "优化")
 
+_JIEBA_LOCK = threading.Lock()
+_JIEBA = None
+# 词典初始化时不需要逐行展示的过程日志；保留「Prefix dict has been built successfully.」。
+_NOISY_JIEBA_LOGS = (
+    "Building prefix dict from ",
+    "Loading model from cache ",
+    "Loading model cost ",
+)
+
+
+class _JiebaInitLogFilter(logging.Filter):
+    def filter(self, record):
+        return not record.getMessage().startswith(_NOISY_JIEBA_LOGS)
+
+
+def get_jieba():
+    """线程安全地加载 jieba：只屏蔽导入期的弃用警告与三行词典加载过程日志。"""
+    global _JIEBA
+    if _JIEBA is not None:
+        return _JIEBA
+    with _JIEBA_LOCK:
+        if _JIEBA is None:
+            with warnings.catch_warnings():
+                warnings.filterwarnings(
+                    "ignore", category=UserWarning,
+                    message=r"pkg_resources is deprecated.*",
+                )
+                import jieba
+            logging.getLogger("jieba").addFilter(_JiebaInitLogFilter())
+            _JIEBA = jieba
+    return _JIEBA
+
 
 @lru_cache(maxsize=3000)
 def terms(text):
-    import jieba
+    jieba = get_jieba()
 
     cleaned = re.sub(r"\[/?[^\]\n]{1,100}\]|https?://\S+", " ", text)
     return tuple(w for w in jieba.cut(cleaned)

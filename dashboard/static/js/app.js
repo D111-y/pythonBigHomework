@@ -21,7 +21,7 @@
   const tabs = [...document.querySelectorAll("[data-tab]")];
   const defaults = { metric: "avg_online", basis: "current", mode: "median", sentiment: "all" };
   let config = { ...defaults }, active, meta, controller, debounce, slow, ready = false;
-  let selected = [], methodHtml = "";
+  let selected = [], methodHtml = "", summaryData = null;
   const art = ["gamepad", "comments", "health", "bolt"];
   const indexOf = name => meta.categories.findIndex(c => c.name === name);
   const color = name => meta.categories[indexOf(name)]?.color || "#b094ff";
@@ -281,6 +281,8 @@
       Charts.resize();
       return;
     }
+    // 项目总结固定使用全量样本，已渲染结果在标签切换间直接保留，避免清空闪烁与重复请求。
+    if (active === "summary" && summaryData) return;
     resetView("正在载入数据…");
     debounce = setTimeout(() => load(params), delay);
   }
@@ -297,7 +299,7 @@
       time: () => [timeline, analysis("year-heatmap", { mode: config.mode }), analysis("time-trend")],
       wordcloud: () => [words, analysis("word-frequency", { sentiment: config.sentiment })],
       online: () => [d => { history = d; fullSnapshot(); }, get("snapshots/online")],
-      summary: () => [projectSummary, get("analysis/project-summary")]
+      summary: () => [d => { summaryData = d; projectSummary(d); }, get("analysis/project-summary")]
     };
     slow = setTimeout(() => feedback(active === "wordcloud" ? "首次分词需要几秒，正在处理简体中文评论…" : "数据加载时间较长，请稍候…"), 1000);
     const timeout = setTimeout(() => { if (!signal.aborted) controller.abort("timeout"); }, 20000);

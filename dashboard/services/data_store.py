@@ -1,6 +1,7 @@
 """只读样本、统一分母和聚合。所有比较以游戏 ID 为单位，绝不把快照拼到评论行。"""
 from functools import lru_cache
 from pathlib import Path
+import threading
 
 import pandas as pd
 
@@ -123,6 +124,8 @@ class DataStore:
         if "wave2" not in self.waves:
             games["wave2"] = float("nan")
         self.sample = games
+        self._project_summary_lock = threading.Lock()
+        self._project_summary_cache = None
         self.global_history = pd.DataFrame(columns=["stat_ts", "stat_time", "online_users"])
         if Path(config.GLOBAL_ONLINE_HISTORY).is_file():
             try:
@@ -251,16 +254,19 @@ class DataStore:
                 hot = [r["category"] for r in comparable if r[metric] == top_metric[metric]]
                 liked = [r["category"] for r in comparable if r["positive_rate_pct"] == top_rate["positive_rate_pct"]]
                 balanced_cats = []
+                metric_rank = {}
+                rate_rank = {}
                 if len(comparable) > 1:
                     rank_totals = {}
-                    for key in (metric, "positive_rate_pct"):
+                    # 分项保留各自名次（同值并列），后文直接引用，避免手写“第几名”。
+                    for key, bucket in ((metric, metric_rank), ("positive_rate_pct", rate_rank)):
                         ordered = sorted({r[key] for r in comparable}, reverse=True)
                         for position, value in enumerate(ordered, 1):
                             for row in comparable:
                                 if row[key] == value:
-                                    rank_totals[row["category"]] = (
-                                        rank_totals.get(row["category"], 0) + position
-                                    )
+                                    bucket[row["category"]] = position
+                    for name in metric_rank:
+                        rank_totals[name] = metric_rank[name] + rate_rank[name]
                     best_sum = min(rank_totals.values())
                     balanced_cats = [
                         row["category"] for row in comparable
@@ -315,8 +321,20 @@ class DataStore:
                         )
                 if balanced_cats:
                     top_names = set(hot + liked)
+                    prefix = "两项兼顾的是" + "、".join(balanced_cats)
                     if all(name not in top_names for name in balanced_cats):
-                        conclusion += "两项兼顾的是" + "、".join(balanced_cats) + "，不是单项第一。"
+                        # 兼顾项没有拿到任何单项第一时，直接写出它在两项里的名次：
+                        # 这既说明它凭什么“两项兼顾”，也避免“不是单项第一”的否定说法；
+                        # 名次随当前指标、轮次和品类筛选实时计算，切换任意标签后都成立。
+                        if len(balanced_cats) == 1:
+                            name = balanced_cats[0]
+                            detail = f"{label}第 {metric_rank[name]}、好评率第 {rate_rank[name]}"
+                        else:
+                            detail = "；".join(
+                                f"{name}（{label}第 {metric_rank[name]}、好评率第 {rate_rank[name]}）"
+                                for name in balanced_cats
+                            )
+                        conclusion += prefix + "：" + detail + "。"
                     else:
                         notes = []
                         for name in balanced_cats:
@@ -327,11 +345,11 @@ class DataStore:
                             elif name in liked:
                                 notes.append(f"{name}同时是好评率第一")
                             else:
-                                notes.append(f"{name}不是单项第一")
-                        conclusion += (
-                            "两项兼顾的是" + "、".join(balanced_cats) +
-                            "，其中" + "；".join(notes) + "。"
-                        )
+                                notes.append(
+                                    f"{name}（{label}第 {metric_rank[name]}、"
+                                    f"好评率第 {rate_rank[name]}）"
+                                )
+                        conclusion += prefix + "，其中" + "；".join(notes) + "。"
 
                 metric_note = (
                     "当前按平均在线，头部单品会抬高品类热度；切到在线中位数可看典型游戏的体量。"
@@ -1018,11 +1036,20 @@ class DataStore:
         return word_profile(self.reviews_in(scope), sentiment)
 
     def project_summary(self):
-        """全量口径的甲方三问：什么游戏、什么价格、什么类型更贴近大众。
+        """全量口径的甲方三问，结果按 DataStore 实例缓存一次。
 
-        这里不接受临时筛选，和页面文案一起明确使用完整分析样本；所有答案和
-        证据都由样本计算，换一轮数据后会自动更新，而不是写死的结论。
+        样本在服务启动时已一次性读入内存，且本方法固定全量口径不随筛选变化，
+        因此重复请求可直接复用首次计算结果（含分词结果）；返回浅拷贝避免
+        Flask 视图写入 chart 字段时污染缓存。
         """
+        if self._project_summary_cache is None:
+            with self._project_summary_lock:
+                if self._project_summary_cache is None:
+                    self._project_summary_cache = self._compute_project_summary()
+        return dict(self._project_summary_cache)
+
+    def _compute_project_summary(self):
+        """按完整分析样本实时计算答案与证据，不作写死的结论。"""
         scope = self.filter_scope()
         categories = self.category_profile(scope, (), "avg_online")
         comparison = self.comparison(scope)

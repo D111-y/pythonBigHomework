@@ -3,6 +3,7 @@
 import argparse
 import os
 import sys
+import threading
 
 import uvicorn
 from a2wsgi import WSGIMiddleware
@@ -34,6 +35,16 @@ def main():
     args = parser.parse_args()
 
     app = create_server()
+
+    def warm_project_summary():
+        """后台预计算全量项目总结并预热分词，避免首次点击承担冷启动耗时。"""
+        try:
+            get_store().project_summary()
+        except Exception:
+            # 预热失败不阻断启动，后续接口请求仍可按原逻辑计算并处理异常。
+            pass
+
+    threading.Thread(target=warm_project_summary, name="warm-project-summary", daemon=True).start()
     print("大屏地址： http://%s:%d" % (args.host, args.port))
     uvicorn.run(
         app, host=args.host, port=args.port, ws="websockets-sansio",
