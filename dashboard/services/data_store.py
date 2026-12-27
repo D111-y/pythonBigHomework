@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from analysis.clean import clean_players
+from analysis.clean import clean_players, release_groups
 from dashboard import config
 from dashboard.services.words import word_profile
 
@@ -40,10 +40,15 @@ def groups(games, categories):
         yield name, games[games["品类列表"].map(lambda tags: name in tags).astype(bool)]
 
 
-def correlation(games):
+def raw_correlation(games):
     if len(games) < 3 or games["分析价"].nunique() < 2 or games["好评率"].nunique() < 2:
         return None
-    return round(float(games["分析价"].corr(games["好评率"])), 3)
+    return float(games["分析价"].corr(games["好评率"]))
+
+
+def correlation(games):
+    value = raw_correlation(games)
+    return round(value, 3) if value is not None else None
 
 
 def leaders(rows, key, label, unit, minimum=1):
@@ -83,11 +88,16 @@ def paired_summary(games):
 class DataStore:
     def __init__(self):
         self.games = pd.read_csv(config.DIM_GAMES)
-        self.reviews = pd.read_csv(config.FACT_REVIEWS, low_memory=False).drop_duplicates("评测ID")
+        self.reviews = pd.read_csv(config.FACT_REVIEWS, low_memory=False, converters={"评测正文": str})
+        if not self.reviews["评测ID"].is_unique:
+            raise ValueError("评测 ID 重复，请重新清洗")
         self.reviews["评测日期"] = pd.to_datetime(self.reviews["评测日期"], errors="coerce")
         games = self.games.loc[self.games.is_valid & ~self.games.sample_insufficient].copy()
         if not games["游戏ID"].is_unique:
             raise ValueError("游戏维表须按游戏 ID 唯一")
+        counts = self.reviews.groupby("游戏ID").size()
+        if not games["游戏ID"].map(counts).fillna(0).eq(games["评论条数"]).all():
+            raise ValueError("维表与事实表评论数不一致")
         games["品类列表"] = games["品类"].map(lambda x: list(dict.fromkeys(x.split("|"))))
         for name in ("现价", "原价"):
             games[name] = pd.to_numeric(games[name + "(¥)"], errors="coerce")
@@ -98,7 +108,10 @@ class DataStore:
         games["好评率"] = games["好评数"] * 100 / games["评论数"].replace(0, float("nan"))
         self.waves = {"wave1": observations(config.ONLINE_WAVE1, "wave1")}
         if Path(config.ONLINE_WAVE2).is_file():
-            second = observations(config.ONLINE_WAVE2, "wave2")
+            try:
+                second = observations(config.ONLINE_WAVE2, "wave2")
+            except pd.errors.EmptyDataError:
+                second = pd.DataFrame()
             if not second.empty:
                 first = self.waves["wave1"]
                 ids = second.index.intersection(first.index)
@@ -107,8 +120,15 @@ class DataStore:
                 self.waves["wave2"] = second
         for key, frame in self.waves.items():
             games[key] = games["游戏ID"].map(frame["在线人数"])
+        if "wave2" not in self.waves:
+            games["wave2"] = float("nan")
         self.sample = games
-        self.global_history = pd.read_csv(config.GLOBAL_ONLINE_HISTORY).sort_values("stat_ts")
+        self.global_history = pd.DataFrame(columns=["stat_ts", "stat_time", "online_users"])
+        if Path(config.GLOBAL_ONLINE_HISTORY).is_file():
+            try:
+                self.global_history = pd.read_csv(config.GLOBAL_ONLINE_HISTORY).sort_values("stat_ts")
+            except pd.errors.EmptyDataError:
+                pass
 
     def meta(self):
         years = self.sample["发行年份"].dropna()
@@ -122,7 +142,7 @@ class DataStore:
                 {"value": k, "label": f"第{i}轮 · {str(frame['人数采集时间'].min())[5:10]}",
                  **window(frame)} for i, (k, frame) in enumerate(self.waves.items(), 1)
             ],
-            "year_range": {"from": int(years.min()), "to": int(years.max())},
+            "year_range": {"from": int(years.min()) if len(years) else None, "to": int(years.max()) if len(years) else None},
             "totals": {"games": len(self.games), "reviews": len(self.reviews),
                        "analysis_games": len(self.sample), "analysis_reviews": int(self.sample.评论数.sum()),
                        "games_missing_detail": int(self.sample.现价.isna().sum())},
@@ -158,7 +178,7 @@ class DataStore:
             "avg_online": round(float(online.mean()), 1) if len(online) else None,
             "peak_online": int(online.max()) if len(online) else None,
             "peak_online_game": games.loc[online.idxmax(), "游戏名称"] if len(online) else "",
-            "global_online_peak": int(self.global_history.online_users.max()),
+            "global_online_peak": int(self.global_history.online_users.max()) if len(self.global_history) else None,
             "online_count": len(online),
             "valid_price_games": int(games.现价.notna().sum()),
             "missing_detail_games": int(games.现价.isna().sum()),
@@ -228,6 +248,8 @@ class DataStore:
             else:
                 top_metric = max(comparable, key=lambda r: (r[metric], r["games"]))
                 top_rate = max(comparable, key=lambda r: (r["positive_rate_pct"], r["games"]))
+                hot = [r["category"] for r in comparable if r[metric] == top_metric[metric]]
+                liked = [r["category"] for r in comparable if r["positive_rate_pct"] == top_rate["positive_rate_pct"]]
                 balanced_cats = []
                 if len(comparable) > 1:
                     rank_totals = {}
@@ -257,6 +279,10 @@ class DataStore:
                         f"{top_rate['category']}最高（{top_rate['positive_rate_pct']}%，"
                         f"{label} {top_rate[metric]:,.0f} 人）。"
                     )
+                if len(hot) > 1 or len(liked) > 1:
+                    data_text = leaders(comparable, metric, label, " 人") + "，" + leaders(
+                        comparable, "positive_rate_pct", "好评率", "%"
+                    ) + "。"
                 if balanced_cats:
                     data_text += "两项排名合计最靠前的是" + "、".join(balanced_cats) + "。"
 
@@ -270,6 +296,8 @@ class DataStore:
                         f"口碑领先的是{top_rate['category']}，热度领先的是{top_metric['category']}；"
                         "两类冠军不重合，说明“口碑好”和“玩的人多”不是同一个维度。"
                     )
+                if len(hot) > 1 or len(liked) > 1:
+                    conclusion = f"{label}第一为{'、'.join(hot)}，好评率第一为{'、'.join(liked)}。存在并列第一。"
                 head = max(
                     (r for r in rows if r.get("share_pct") is not None),
                     key=lambda r: r["share_pct"], default=None,
@@ -286,17 +314,17 @@ class DataStore:
                             f"{head['leader']}占 {head['share_pct']}%。"
                         )
                 if balanced_cats:
-                    top_names = {top_metric["category"], top_rate["category"]}
+                    top_names = set(hot + liked)
                     if all(name not in top_names for name in balanced_cats):
                         conclusion += "两项兼顾的是" + "、".join(balanced_cats) + "，不是单项第一。"
                     else:
                         notes = []
                         for name in balanced_cats:
-                            if name == top_metric["category"] == top_rate["category"]:
+                            if name in hot and name in liked:
                                 notes.append(f"{name}同时是两项第一")
-                            elif name == top_metric["category"]:
+                            elif name in hot:
                                 notes.append(f"{name}同时是{label}第一")
-                            elif name == top_rate["category"]:
+                            elif name in liked:
                                 notes.append(f"{name}同时是好评率第一")
                             else:
                                 notes.append(f"{name}不是单项第一")
@@ -321,7 +349,7 @@ class DataStore:
                         "当作优先验证方向：做小规模可玩原型，用口碑与典型游戏在线（看中位数）"
                         "设验收线，再对照头部竞品。"
                     )
-                    if top_rate["category"] not in balanced_cats:
+                    if len(liked) == 1 and top_rate["category"] not in balanced_cats:
                         direction += (
                             f"{top_rate['category']}可作为高口碑垂类备选，"
                             "同时验证付费规模与获客成本。"
@@ -355,7 +383,7 @@ class DataStore:
                 row.游戏名称, int(row.游戏ID), row.品类列表, float(row.现价) if pd.notna(row.现价) else None,
                 float(row.原价) if pd.notna(row.原价) else None,
             ])
-        corr = correlation(games)
+        corr = raw_correlation(games)
         uniform = float(games.分析价.iloc[0]) if games.分析价.nunique() == 1 else None
         text = f"{len(games)} 款游戏有{column}和评价。"
         if games.empty:
@@ -448,7 +476,7 @@ class DataStore:
             strength = "很弱" if abs(corr) < .2 else "中等" if abs(corr) < .5 else "较强"
             data_text = (
                 f"{len(games)} 款游戏同时有{column}和好评率，{column}范围 "
-                f"¥{price_min:,.0f}–¥{price_max:,.0f}；Pearson r = {corr:.3f}。"
+                f"¥{price_min:,.2f}–¥{price_max:,.2f}；Pearson r = {corr:.3f}。"
             )
             if basis == "current" and discounted:
                 data_text += f"其中 {discounted} 款有折扣。"
@@ -557,7 +585,9 @@ class DataStore:
 
             if len(ranked) >= 2:
                 gap = leader["rate"] - ranked[1]["rate"]
-                if gap <= 3:
+                if gap == 0:
+                    conclusion = "按展示精度，最高付费档并列，无法据此判断哪一档更优。"
+                elif gap <= 3:
                     conclusion = (
                         f"最高与次高只差 {gap:.1f} 个百分点，领先幅度不大；"
                         f"「{leader['label']}」只是略占优，不能据此锁定唯一价格。"
@@ -568,7 +598,7 @@ class DataStore:
                         "价格档之间的差异更明显。"
                     )
                 highest_price = paid_bands[-1]
-                if highest_price is not leader:
+                if highest_price["rate"] < leader["rate"]:
                     conclusion += (
                         f" 最高价档「{highest_price['label']}」为 {highest_price['rate']}%，"
                         "低于好评率最高的档，看不出“越贵口碑越好”。"
@@ -590,7 +620,10 @@ class DataStore:
                 "同一价格档里混合了不同品类、品质和折扣，平均值也看不到档内离散度。"
                 "这是横截面比较，不是价格实验。"
             )
-            if len(ranked) >= 2:
+            if len(ranked) >= 2 and gap == 0:
+                direction_text = "对并列档位分别测试转化与收入，补充样本后再做定价决策。"
+                bands_insight = data_text + conclusion
+            elif len(ranked) >= 2:
                 direction_text = (
                     f"若走付费买断，把「{leader['label']}」作为首发优先验证带，"
                     "并选相邻档做对照；用真实转化、退款、好评和收入确认，而不是只看均分差。"
@@ -611,7 +644,7 @@ class DataStore:
         return {
             "series": [{"name": c, "data": pts} for c, pts in series.items()],
             "x_name": column, "insight": text, "analysis": price_analysis,
-            "bands_analysis": bands_analysis, "count": len(games), "r": corr, "uniform_price": uniform,
+            "bands_analysis": bands_analysis, "count": len(games), "r": round(corr, 3) if corr is not None else None, "uniform_price": uniform,
             "discounted": discounted,
             "paid_r": correlation(games[games.分析价 > 0]), "bands": bands, "bands_insight": bands_insight,
             "correlations": cat_rows,
@@ -741,8 +774,8 @@ class DataStore:
 
     def year_heatmap(self, scope, mode="median"):
         games = scope["games"].dropna(subset=["发行年份"])
-        buckets = ["≤ 2022", "2023–24", "2025", "2026"]
-        period = pd.cut(games.发行年份, [0, 2022, 2024, 2025, 2026], labels=buckets)
+        period = release_groups(games.发行年份)
+        buckets = period.cat.categories.tolist()
         cells = []
         for y, (_, group) in enumerate(groups(games, scope["categories"])):
             for x, name in enumerate(buckets):
@@ -753,7 +786,7 @@ class DataStore:
                 median = float(online.median()) if len(online) else None
                 value = len(sub) if mode == "count" else median
                 if value is not None:
-                    cells.append([x, y, value, len(sub), median, round(float(sub.好评率.mean()), 1), len(online)])
+                    cells.append([x, y, value, len(sub), median, round(float(sub.好评率.mean()), 1) if sub.好评率.notna().any() else None, len(online)])
         old = int(games.发行年份.le(2022).sum())
         text = (f"有发行年份的 {len(games)} 款中，{old} 款于 2022 年及以前发行（{ratio(old, len(games))}%）。"
                 if len(games) else "此范围内没有可用的发行年份。")
@@ -1051,7 +1084,8 @@ class DataStore:
                 if band["count"] and band["rate"] is not None and band["label"] != "免费"
             ]
             others = [band for band in paid_bands if band is not best_band]
-            price_headline = best_band["label"]
+            tied = [b["label"] for b in paid_bands if b["rate"] == best_band["rate"]]
+            price_headline = "、".join(tied)
             price_summary = (
                 f"付费档中「{best_band['label']}」的平均好评率最高："
                 f"{best_band['rate']}%（{best_band['count']} 款）"
@@ -1073,9 +1107,13 @@ class DataStore:
                 price_summary += (
                     f" 全样本相关系数 r = {current['r']:.3f}，只能说明{strength}相关，不能推断调价效果。"
                 )
+            if len(tied) > 1:
+                price_summary = current["bands_insight"]
             if original_band:
+                original_names = "、".join(b["label"] for b in original["bands"]
+                                          if b["label"] != "免费" and b["rate"] == original_band["rate"])
                 price_summary += (
-                    f" 按原价口径复核，最高档为「{original_band['label']}」"
+                    f" 按原价口径复核，最高档为「{original_names}」"
                     f"（{original_band['rate']}%）。"
                 )
         else:
@@ -1114,6 +1152,9 @@ class DataStore:
                 "因此不在这里点名推荐。"
             )
 
+        if not comparison["paired"]:
+            game_headline = "暂无两轮配对数据"
+            game_summary = "缺少两轮共同观测，暂不能按双高规则推荐游戏。"
         answers = [
             {
                 "id": "game", "label": "01 · 游戏选择",
@@ -1197,6 +1238,8 @@ class DataStore:
                 "上线前补做同类竞品、成本与真实用户访谈。"
             ),
         ]
+        if not comparison["paired"]:
+            recommendations = [recommendations[1], "先补齐两轮在线观测，再比较类型和代表游戏。"]
         if negative_parts:
             second_terms = [part.split("（", 1)[0] for part in negative_parts]
             recommendations.append(

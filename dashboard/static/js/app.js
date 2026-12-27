@@ -3,7 +3,7 @@
   const { fmt, pct, escape: esc } = Charts;
   const pages = {
     category: ["哪类游戏更受认可，哪类更热？", "比较六大品类的玩家口碑、在线热度与头部集中度", ["category"]],
-    price: ["价格越高，评价就越好吗？", "用散点、价格档条形与箱线图，比较价格、好评率和品类差异", ["price_review", "price_box"]],
+    price: ["价格越高，评价就越好吗？", "对比各品类的价格分布和不同价格档的平均好评率", ["price_review", "price_box"]],
     time: ["发行年份与评论时间，能说明长期趋势吗？", "对照不同发行组的热度差异与最近 18 个月的评论结构", ["year_heatmap", "trend"]],
     wordcloud: ["玩家在好评与差评里，都在谈什么？", "切换全部、好评与差评，查看不同评论群体的高频词", ["wordcloud"]],
     online: ["Steam 全球在线水位如何波动？", "本地模拟流 · WebSocket 逐秒回放 2026 年 12 月 3–6 日全站快照，非当前实时数据", ["online"]],
@@ -22,15 +22,11 @@
   const defaults = { metric: "avg_online", basis: "current", mode: "median", sentiment: "all" };
   let config = { ...defaults }, active, meta, controller, debounce, slow, ready = false;
   let selected = [], methodHtml = "";
-  const art = [
-    "M4 5h12v1h2v2h1v3h1v5h-1v1h-3v-1h-1v-1h-1v-1H6v1H5v1H4v1H1v-1H0v-5h1V8h1V6h2z M4 7v2H2v2h2v2h2v-2h2V9H6V7z M13 10v2h2v-2z M16 7v2h2V7z",
-    "M3 3h14v1h2v10h-2v1h-6v1H9v1H7v1H5v-3H3v-1H1V4h2z M5 7v2h2V7z M9 7v2h2V7z M13 7v2h2V7z",
-    "M3 3h5v1h1v1h2V4h1V3h5v1h2v2h1v4h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-2v1H9v-1H7v-1H6v-1H5v-1H4v-1H3v-1H2v-1H1v-1H0V6h1V4h2z M3 6v3h1V7h2V6z",
-    "M9 1h7l-1 2h-1v2h-1v2h5v2h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1H9v1H8v1H6v-2h1v-3h1v-2H3v-2h1V8h1V6h1V4h1V2h2z"
-  ];
+  const art = ["gamepad", "comments", "health", "bolt"];
   const indexOf = name => meta.categories.findIndex(c => c.name === name);
   const color = name => meta.categories[indexOf(name)]?.color || "#b094ff";
-  const signed = v => (v > 0 ? "+" : "") + fmt(v);
+  const signed = v => Math.abs(v) < 4 && Math.abs(v) >= 3.995
+    ? (v > 0 ? "略低于 +4" : "略高于 -4") : (v > 0 ? "+" : "") + fmt(v);
   const day = b => b.start.slice(5, 16).replace("-", "/") + "–" + b.end.slice(11, 16);
   const batch = () => meta.batches.find(b => b.value === $("batch").value);
   const track = (v, c) => '<span class="track"><i style="width:' + (v ?? 0) + '%;background:' + c + '"></i></span>';
@@ -44,10 +40,8 @@
 
   function metrics(id, cards) {
     $(id).innerHTML = cards.map(([label, value, note], i) => {
-      const pixel = id === "kpis" ? '<svg class="pixel" viewBox="-3 -2 26 24" aria-hidden="true">' +
-        '<path fill="currentColor" opacity=".35" transform="translate(0 1.3)" d="' + art[i] + '"/>' +
-        '<path fill="currentColor" fill-rule="evenodd" d="' + art[i] + '"/>' +
-        '<path d="M0 1h2v1H0zm19 16h2v2h-2zM18 1h1v2h-1zM-2 14h1v1h-1z" fill="currentColor" opacity=".7"/></svg>' : "";
+      const pixel = id === "kpis" ? '<svg class="pixel" aria-hidden="true">' +
+        '<use href="/static/art/icons.svg#' + art[i] + '"></use></svg>' : "";
       return '<div class="metric"><div class="label">' + esc(label) + '</div><strong>' + esc(value) +
         '</strong><small title="' + esc(note) + '">' + esc(note) + "</small>" + pixel + "</div>";
     }).join("");
@@ -79,7 +73,9 @@
   }
 
   function overview(d) {
-    $("baseline-note").textContent = "六品类基准 · " + batch().label + (selected.length ? " · 仅高亮所选品类，保留其他品类作参照" : " · 柱形看在线人数，圆点看好评率");
+    $("baseline-note").textContent = selected.length
+      ? "高亮所选品类，保留六类作对照"
+      : "六品类基准 · " + batch().label;
     setAnalysis("category", d.empty ? null : d.analysis);
     Charts.render("category", d);
   }
@@ -110,7 +106,7 @@
       return;
     }
     if (mode === "same") return samePrice(d);
-    $("price-axis").textContent = "横轴为" + d.x_name + "（元），纵轴为好评率。每点一款游戏，悬停可查看全部品类。";
+    $("price-axis").textContent = "横轴为" + d.x_name + "（元），纵轴为好评率。每个点代表一款游戏。";
     $("price-n").textContent = d.count + " 款有效样本";
     setAnalysis("price_review", d.analysis);
     setAnalysis("bands", d.bands_analysis);
@@ -118,8 +114,8 @@
     Charts.render("price_review", d);
     Charts.render("price_box", box);
     $("bands").innerHTML = d.bands.map(b =>
-      '<div><div class="band-label"><span>' + esc(b.label) + '　<small>' + b.count + " 款</small></span><b>" +
-      pct(b.rate) + "</b></div>" + track(b.rate, "var(--purple)") + "</div>").join("");
+      '<div class="price-band"><span>' + esc(b.label) + "</span><small>" + b.count + " 款</small>" +
+      track(b.rate, "var(--purple)") + "<b>" + pct(b.rate) + "</b></div>").join("");
   }
 
   function timeline(heat, trend) {
@@ -139,7 +135,15 @@
   function fullSnapshot() {
     replay.reset();
     frames = [];
+    $("stream-kpis").removeAttribute("data-alert");
     const v = history.values, timestamps = history.labels;
+    if (!v.length) {
+      $("start").disabled = $("rewind").disabled = true;
+      $("stream-kpis").textContent = "";
+      $("stream-note").textContent = history.insight;
+      Charts.clear("online", history.insight);
+      return;
+    }
     const peak = Math.max(...v), low = Math.min(...v);
     metrics("stream-kpis", [
       ["观测点", v.length, "间隔 30 分钟"], ["最高在线", fmt(peak), timestamps[v.indexOf(peak)]],
@@ -167,6 +171,7 @@
       frames.push(p);
       if (frames.length > 32) frames.shift();
       Charts.stream(frames);
+      $("stream-kpis").toggleAttribute("data-alert", p.alert);
       metrics("stream-kpis", [
         ["回放进度", p.seq + " / " + p.total, "每秒 1 个观测点"],
         ["同时在线", fmt(p.online_users), p.captured_at],
@@ -189,7 +194,7 @@
         conclusion: p.change_pct == null
           ? "这是回放的第一个点，只能确认当前同时在线水平，尚不能判断变化方向。"
           : p.alert
-            ? "相邻变化 " + signed(p.change_pct) + "% 已超过 ±" + p.alert_threshold_pct +
+            ? "相邻变化 " + signed(p.change_pct) + "% 已达到或超过 ±" + p.alert_threshold_pct +
               "% 阈值，短线波动值得留意；但单点跳动不足以判断持续趋势。"
             : "相邻变化 " + signed(p.change_pct) + "% 未触发 ±" + p.alert_threshold_pct +
               "% 提醒；当前在线" + meanRelation + "近 6 点滚动均值。",
@@ -336,14 +341,19 @@
   function navigate(next) {
     if (location.hash !== "#" + next) window.history.pushState({}, "", "#" + next);
     selectTab(next);
+    window.scrollTo(0, 0);
   }
   tabs.forEach(tab => tab.addEventListener("click", () => navigate(tab.dataset.tab)));
+  document.querySelector(".brand").addEventListener("click", e => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    navigate("category");
+  });
   $("report-findings").addEventListener("click", e => {
     const id = e.target.closest("[data-jump]")?.dataset.jump;
     if (!id) return;
     resetFilters();
     navigate(id);
-    window.scrollTo(0, 0);
     tabs.find(tab => tab.dataset.tab === id)?.focus({ preventScroll: true });
   });
   document.querySelector("nav").addEventListener("keydown", e => {
@@ -373,7 +383,15 @@
     const from = $("year-from"), to = $("year-to");
     for (const opt of from.options) opt.disabled = Boolean(to.value && opt.value > to.value);
     for (const opt of to.options) opt.disabled = Boolean(from.value && opt.value && opt.value < from.value);
-    $("price-band").classList.toggle("active", ["0-50", "50-100", "100+"].includes($("price-band").value));
+    const price = $("price-band");
+    for (const select of [from, to, price, $("batch")]) {
+      select.classList.toggle("active", select.selectedIndex > 0);
+    }
+    const range = from.value || to.value ? (from.value || "不限") + " 至 " + (to.value || "不限") : "";
+    $("filter-summary").textContent = [
+      selected.length > 1 ? selected.length + " 个品类" : selected[0] || "全部品类",
+      range, price.selectedOptions[0].text, batch().label.split(" · ")[0]
+    ].filter(Boolean).join(" · ");
   }
 
   function resetFilters() {
@@ -392,7 +410,8 @@
     for (const id of ["year-from", "year-to"]) {
       const select = $(id);
       select.replaceChildren(new Option(id === "year-from" ? "起始年" : "结束年", ""));
-      for (let y = to; y >= from; y--) select.add(new Option(y + " 年", y));
+      select.disabled = from == null || to == null;
+      for (let y = to; !select.disabled && y >= from; y--) select.add(new Option(y + " 年", y));
     }
     for (const [id, options] of [["price-band", meta.price_bands], ["batch", meta.batches]]) {
       $(id).replaceChildren(...options.map(o => new Option(o.label, o.value)));
@@ -423,6 +442,10 @@
   }
 
   $("about").onclick = () => $("method").showModal();
+  $("filter-toggle").onclick = e => {
+    const button = e.currentTarget;
+    button.setAttribute("aria-expanded", String(button.getAttribute("aria-expanded") !== "true"));
+  };
   $("skip-link").onclick = () => $("stage").focus();
   $("fullscreen").onclick = async () => {
     try {
@@ -434,6 +457,8 @@
     const label = document.fullscreenElement ? "退出全屏" : "全屏";
     $("fullscreen").title = label;
     $("fullscreen").setAttribute("aria-label", label);
+    $("fullscreen").querySelector("use").setAttribute("href",
+      "/static/art/icons.svg#" + (document.fullscreenElement ? "collapse" : "expand"));
   });
   $("retry").onclick = () => ready ? refresh() : start();
   async function start() {

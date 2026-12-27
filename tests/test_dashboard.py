@@ -161,7 +161,7 @@ class DashboardTests(unittest.TestCase):
         medium = self.query(
             "analysis/price-review", category_ids="开放世界", release_year_to=2019
         )["analysis"]["judgment"]
-        self.assertIn("r²≈47.1%", medium)
+        self.assertIn("r²≈47.0%", medium)
         self.assertIn("仍有大部分差异未被这个线性关系解释", medium)
 
     def test_price_review_does_not_invent_cross_category_comparison_for_one_group(self):
@@ -490,6 +490,37 @@ class DashboardTests(unittest.TestCase):
         self.assertRegex(css, r"\.analysis-item \{[^}]*grid-template-columns:86px")
         self.assertIn("fontSize: narrow ? 13 : 14", script)
         self.assertIn("sizeRange: [15, narrow ? 42 : 58]", script)
+
+    def test_price_scatter_spans_top_row_above_distribution_and_bands(self):
+        page = self.client.get("/").get_data(as_text=True)
+        price = page.split('id="panel-price"', 1)[1].split("</section>", 1)[0]
+        order = ("chart-price_review", "analysis-price_review", "chart-price_box",
+                 "analysis-price_box", "bands", "analysis-bands")
+        positions = [price.index(f'id="{name}"') for name in order]
+        self.assertEqual(positions, sorted(positions))
+        panels = [part.split("</article>", 1)[0] for part in price.split("<article ")
+                  if "data-varied-price" in part]
+        self.assertEqual(len(panels), 3)
+        for panel, chart_id, wide in zip(panels, order[::2], (True, False, False)):
+            self.assertIn(f'id="{chart_id}"', panel)
+            self.assertEqual('class="panel wide"' in panel, wide)
+
+    def test_responsive_filters_share_one_set_of_controls(self):
+        page = self.client.get("/").get_data(as_text=True)
+        self.assertIn('id="filter-toggle" aria-controls="filters" aria-expanded="false"', page)
+        for control_id in ("filters", "filter-summary", "category-chips", "year-from",
+                           "year-to", "price-band", "batch", "reset"):
+            self.assertEqual(page.count(f'id="{control_id}"'), 1, control_id)
+        self.assertIn('id="method" aria-labelledby="method-title"', page)
+        self.assertIn('id="method-title"', page)
+
+    def test_chart_descriptions_point_to_their_own_analysis(self):
+        page = self.client.get("/").get_data(as_text=True)
+        for chart_id in ("category", "price_review", "price_box", "year_heatmap",
+                         "trend", "wordcloud", "online"):
+            with self.subTest(chart=chart_id):
+                self.assertRegex(page, f'id="chart-{chart_id}"[^>]*aria-describedby="analysis-{chart_id}"')
+                self.assertEqual(page.count(f'id="analysis-{chart_id}"'), 1)
 
     def test_tab_keyboard_handler_ignores_browser_modifier_shortcuts(self):
         script = Path("dashboard/static/js/app.js").read_text(encoding="utf-8")

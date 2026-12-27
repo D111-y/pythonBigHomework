@@ -24,7 +24,7 @@ def table(rows, header):
 
 # ================= 评论数据 =================
 rev = pd.read_csv(os.path.join(WAVE1, "评论数据_wave1_按品类排序.csv"),
-                  encoding="utf-8-sig")
+                  encoding="utf-8-sig", converters={"评测正文": str})
 sec("1. 评论数据（评论数据_wave1_按品类排序.csv）")
 L.append(f"- 总行数：**{len(rev):,}**；涉及游戏：**{rev['游戏ID'].nunique()}** 款")
 L.append(f"- 评测ID 重复数：**{rev['评测ID'].duplicated().sum()}**（唯一性验证）")
@@ -40,12 +40,15 @@ else:
     L.append("全部列无缺失。")
 
 sec("1.2 品类样本量")
-g = rev.groupby("所属品类")
+expanded = rev.assign(所属品类=rev["所属品类"].str.split("|", regex=False)).explode("所属品类")
+expanded["所属品类"] = expanded["所属品类"].str.strip()
+expanded = expanded.drop_duplicates(["评测ID", "所属品类"])
+g = expanded.groupby("所属品类")
 cat = pd.DataFrame({
     "评论条数": g.size(),
     "游戏款数": g["游戏ID"].nunique(),
 })
-per_game = rev.groupby(["所属品类", "游戏ID"]).size().reset_index(name="n")
+per_game = expanded.groupby(["所属品类", "游戏ID"]).size().reset_index(name="n")
 agg = per_game.groupby("所属品类")["n"].agg(["min", "median", "max"])
 rows = []
 for c in cat.index:
@@ -54,8 +57,10 @@ for c in cat.index:
                  int(agg.loc[c, "max"])])
 table(rows, ["品类", "评论条数", "游戏款数", "每款最少", "每款中位", "每款最多"])
 L.append("\n不足 100 条的游戏（sample_insufficient 候选）：")
-insuf = per_game[per_game["n"] < 100].merge(
+counts = rev.groupby(["所属品类", "游戏ID"]).size().reset_index(name="n")
+insuf = counts[counts["n"] < 100].merge(
     rev[["游戏ID", "游戏名称"]].drop_duplicates(), on="游戏ID")
+insuf["所属品类"] = insuf["所属品类"].str.replace("|", "、", regex=False)
 table(insuf[["所属品类", "游戏ID", "游戏名称", "n"]].values.tolist(),
       ["品类", "游戏ID", "游戏名称", "条数"])
 

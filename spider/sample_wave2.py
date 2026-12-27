@@ -2,6 +2,8 @@
 import argparse
 import csv
 import json
+import hashlib
+from statistics import median
 import random
 import time
 from datetime import datetime, timedelta, timezone
@@ -66,6 +68,41 @@ def capture(session, appid):
     return row
 
 
+def verify_pairs(games, rows, online):
+    # 固定交付批次的 ID、秒级时间戳和人数。与行序、BOM 和换行风格无关。
+    expected = set(games) - {"2769570"}
+    first = {row["游戏ID"]: row for row in rows}
+    second = {row[3]: row for row in online}
+    if len(first) != len(rows) or len(second) != len(online) or set(first) != expected or set(second) != expected:
+        raise ValueError("两轮 ID 缺失、重复或多出名单外游戏")
+    triples = [[], []]
+    deltas = []
+    excluded = {"1289670", "1879270", "3634710", "4679490", "4966990"}
+    for key in expected:
+        row = first[key]
+        ts, count = int(row["采集时间戳(Unix)"]), int(row["在线人数"])
+        if row["批次"] != "wave1" or row["采集时间"] != timestamp_text(ts) or count < 0:
+            raise ValueError("第一轮时间、批次或人数异常")
+        other = second[key]
+        if other[2] <= ts:
+            raise ValueError("两轮时间顺序异常")
+        triples[0].append((key, str(ts), str(count)))
+        triples[1].append((key, str(other[2]), str(other[5])))
+        if key not in excluded:
+            deltas.append(other[5] - count)
+    if (len(deltas), sum(d > 0 for d in deltas), sum(d < 0 for d in deltas),
+            deltas.count(0), median(deltas)) != (240, 186, 53, 1, 245.5):
+        raise ValueError("正式样本配对统计与交付基线不符")
+    baseline = [
+        "7937fc5917b81dc10000d8a0c40a7224858ae5f1763a9d8db13d49e51fc4bcdc",
+        "c68758768c680faa158ea07d61591342cee06ebe2af111adbc9d9485ca7a4780",
+    ]
+    for values, digest in zip(triples, baseline):
+        if hashlib.sha256(repr(sorted(values)).encode()).hexdigest() != digest:
+            raise ValueError("观测值与已核实的交付快照不符")
+    print(f"核验通过，两轮按游戏 ID 配对 {len(first)} 款，正式样本 {len(deltas)} 款")
+
+
 def export(games, attempts, verify=False):
     online, failures = [], []
     for appid, game in games.items():
@@ -87,12 +124,7 @@ def export(games, attempts, verify=False):
                 if list(csv.reader(f)) != expected:
                     raise ValueError(f"{path.name} 与采集记录不符")
         with (DATA / "wave1" / "在线人数_wave1.csv").open(encoding="utf-8-sig", newline="") as f:
-            first = {r["游戏ID"]: int(r["采集时间戳(Unix)"]) for r in csv.DictReader(f)}
-        second = {r[3]: r[2] for r in online}
-        common = first.keys() & second.keys()
-        if not common or any(second[i] <= first[i] for i in common):
-            raise ValueError("两轮无法配对或采集时间顺序异常")
-        print(f"核验通过，两轮按游戏 ID 配对 {len(common)} 款")
+            verify_pairs(games, list(csv.DictReader(f)), online)
     else:
         if online:
             write_csv(ONLINE, FIELDS, online)

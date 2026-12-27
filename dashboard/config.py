@@ -8,6 +8,8 @@
 """
 import os
 
+from analysis.clean import RULE_VERSION
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(BASE_DIR)
 
@@ -26,7 +28,6 @@ CATEGORIES = ["卡牌类", "沙盒类", "体育类", "动作冒险类", "Rogueli
 
 ONLINE_WAVE2 = os.path.join(DATA_DIR, "wave2", "在线人数_wave2.csv")
 BATCH_ID = "wave1"
-RULE_VERSION = "w5-r2"
 PRICE_BANDS = {
     "all": "全部价格",
     "free": "免费",

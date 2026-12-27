@@ -4,7 +4,7 @@ A 组实时字段采集（wave2 起每轮打点）
 =====================================
 上一轮已抓：当前在线人数(players_long)、价格/折扣/静态属性(detail)
 本轮补抓 A 组剩余字段：
-  1. 全球 Steam 在线总人数 + 官方小时级历史序列   <- store.steampowered.com/stats/
+  1. 全球 Steam 在线总人数 + 官方半小时级历史序列   <- store.steampowered.com/stats/
   2. 热销榜 Top N 排名（实时，按收入）           <- store.steampowered.com/search/results?filter=topsellers
   3. 官方首页榜单：热销/新品/特惠/即将发售        <- store.steampowered.com/api/featuredcategories
   4. Twitch 同时观看                             <- gql.twitch.tv（无凭证走公开 Client-ID）
@@ -19,12 +19,14 @@ import os
 import re
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
+
+BEIJING = timezone(timedelta(hours=8))
 
 import requests
 from lxml import etree
 
-# ---- 网络：禁用环境代理（本机 HTTP_PROXY 对 steam 域名返回 502），强制 IPv4 ----
+# ---- 网络：强制 IPv4 ----
 import urllib3.util.connection as urllib3_cn
 _orig_allowed_gai_family = urllib3_cn.allowed_gai_family
 urllib3_cn.allowed_gai_family = lambda: 2  # AF_INET
@@ -40,10 +42,10 @@ HEADERS = {
 }
 
 S = requests.Session()
-S.trust_env = False          # 关键：绕开 127.0.0.1 代理
+S.trust_env = True
 S.headers.update(HEADERS)
 
-NOW = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+NOW = datetime.now(BEIJING).strftime("%Y-%m-%d %H:%M:%S")
 TS = int(time.time())
 
 
@@ -64,7 +66,7 @@ def get(url, retries=3, **kw):
 
 # ============ 1. 全球 Steam 在线 ============
 def fetch_global_online():
-    """从 stats 页内嵌 onlineUsers.rgHistory 取小时级序列"""
+    """从 stats 页内嵌 onlineUsers.rgHistory 取半小时级序列"""
     r = get("https://store.steampowered.com/stats/")
     if not r:
         return None, []
@@ -239,7 +241,7 @@ def main():
     if series:
         write_csv(os.path.join(OUT, "global_online_history.csv"),
                   [{"stat_ts": t,
-                    "stat_time": datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M"),
+                    "stat_time": datetime.fromtimestamp(t, BEIJING).strftime("%Y-%m-%d %H:%M"),
                     "online_users": n} for t, n in series],
                   ["stat_ts", "stat_time", "online_users"])
 

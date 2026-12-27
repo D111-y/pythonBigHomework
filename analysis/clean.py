@@ -8,7 +8,7 @@ DATA = Path(__file__).resolve().parents[1] / "data"
 WAVE1 = DATA / "wave1"
 CLEAN = DATA / "clean"
 BATCH_ID = "wave1"
-RULE_VERSION = "w5-r2"
+RULE_VERSION = "w5-r3"
 CAPTURED_AT = "2026-12-03"  # 这批评论的采集完成日，不是逐行抓取时刻
 MIN_REVIEWS = 100
 INVALID_GAMES = {2769570: "Fable 未发售", 1289670: "EA Play 订阅服务非游戏"}
@@ -38,6 +38,8 @@ def clean_reviews(raw, game_ids):
     end = datetime.fromisoformat(CAPTURED_AT + "T00:00+08:00") + timedelta(days=1)
     valid = (fact["游戏ID"].isin(game_ids) & fact["评测ID"].gt(0) &
              fact["是否好评"].notna() & fact["评测时间(Unix)"].gt(0) & dates.lt(end))
+    updated = pd.to_datetime(fact["评测更新时间(Unix)"], unit="s", utc=True, errors="coerce")
+    fact["评测更新时间(Unix)"] = fact["评测更新时间(Unix)"].where(updated.ge(dates) & updated.lt(end))
     fact = fact.loc[valid].copy()
     for column in ["游戏ID", "评测ID", "评测时间(Unix)"]:
         fact[column] = fact[column].astype("int64")
@@ -77,8 +79,21 @@ def clean_details(raw):
     details["折扣(%)"] = discount.where(discount.between(0, 100))
     year = raw["发行日期(原文)"].astype(str).str.extract(r"((?:19|20)\d{2})", expand=False)
     supplied = whole_numbers(details["发行年份"])
-    details["发行年份"] = pd.to_numeric(year).fillna(supplied.where(supplied.between(1900, 2099)))
+    parsed = pd.to_numeric(year)
+    supplied = supplied.where(supplied.between(1900, 2099))
+    if (parsed.notna() & supplied.notna() & parsed.ne(supplied)).any():
+        raise ValueError("发行日期原文和发行年份冲突，请核查详情")
+    details["发行年份"] = parsed.fillna(supplied)
     return details.drop_duplicates()
+
+
+def release_groups(years):
+    edges = [0, 2022, 2024, 2025, 2026]
+    labels = ["≤ 2022", "2023–24", "2025", "2026"]
+    if years.gt(2026).any():
+        edges.append(float("inf"))
+        labels.append("≥ 2027")
+    return pd.cut(years, edges, labels=labels)
 
 
 def clean_players(raw, batch=BATCH_ID):
@@ -93,13 +108,18 @@ def clean_players(raw, batch=BATCH_ID):
 
 def build_tables(source=WAVE1):
     def read(name):
-        return pd.read_csv(source / name, encoding="utf-8-sig", dtype={"用户SteamID": "string"})
+        return pd.read_csv(source / name, encoding="utf-8-sig", dtype={"用户SteamID": "string"},
+                           converters={"评测正文": str})
 
     games = read("游戏清单_246款.csv")
     details = read("游戏详情_wave1.csv")
     players = read("在线人数_wave1.csv")
     reviews = read("评论数据_wave1_按品类排序.csv")
     fact, rejected, repeated = clean_reviews(reviews, games["游戏ID"])
+    # 在有效版本去重之后取最近 100 条，保留其在源文件中的相对次序。
+    before_limit = len(fact)
+    fact = (fact.sort_values(["评测时间(Unix)", "评测ID"], ascending=False)
+            .groupby("游戏ID").head(MIN_REVIEWS).sort_index())
     dim = games.copy()
     dim["品类"] = games["品类"].map(lambda s: "|".join(dict.fromkeys(
         tag.strip() for tag in s.split("|") if tag.strip()
@@ -132,7 +152,7 @@ def build_tables(source=WAVE1):
 ## 样本选择与重复记录
 
 - 按原顺序去重品类标签，修正 {dim['品类'].ne(games['品类']).sum()} 款。游戏 ID 在维表中唯一，多标签只在按品类分组时展开。
-- 评测 ID、游戏归属、好评标记或发表时间不合法的评论共剔除 {rejected:,} 条。同一批次的重复评测保留最新更新版本，去除 {repeated:,} 条。
+- 评测 ID、游戏归属、好评标记或发表时间不合法的评论共剔除 {rejected:,} 条。同一批次的重复评测保留最新更新版本，去除 {repeated:,} 条。每款保留最近 {MIN_REVIEWS} 条，超出上限移除 {before_limit-len(fact)} 条。
 - 维表中保留 {dim['invalid_reason'].notna().sum()} 款无效条目并标记 is_valid=false，具体为 {'、'.join(dim['invalid_reason'].dropna().unique()) or '无'}。
 - 其余游戏有 {len(short)} 款评论少于 {MIN_REVIEWS} 条，标记 sample_insufficient，分别为 {names or '无'}。正式样本仅纳入有效且达到评论门槛的游戏，避免少数评论产生极端好评率。小众作品可能因此被低估，另见探索性分析中的敏感性对照。
 

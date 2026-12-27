@@ -7,6 +7,9 @@
   <symbol id="book" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14"/></symbol>
   <symbol id="database" viewBox="0 0 24 24"><path d="M3 6a9 3.5 0 1018 0A9 3.5 0 103 6v12a9 3.5 0 0018 0V6M3 12a9 3.5 0 0018 0"/></symbol>
   <symbol id="expand" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></symbol>
+  <symbol id="collapse" viewBox="0 0 24 24"><path d="M9 3v6H3m12-6v6h6M9 21v-6H3m12 6v-6h6"/></symbol>
+  <symbol id="filter" viewBox="0 0 24 24"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></symbol>
+  <symbol id="chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
   <symbol id="rotate" viewBox="0 0 24 24"><path d="M3 4v6h6M3.5 10A9 9 0 1121 14a9 9 0 01-17 2"/></symbol>
   <symbol id="bars" viewBox="0 0 24 24"><path d="M4 20V10h3v10zM11 20V4h3v16zm7 0v-7h3v7z"/></symbol>
   <symbol id="spark" viewBox="0 0 24 24"><path d="M10 3q1 8 8 9-7 1-8 9-1-8-8-9 7-1 8-9zM19 2v6m-3-3h6"/></symbol>
@@ -22,4 +25,27 @@
   <symbol id="sword" viewBox="0 0 24 24"><path d="M4 20l4-4m-4-4 8 8m-5-5L17 3h4v4L10 17"/></symbol>
   <symbol id="gem" viewBox="0 0 24 24"><path d="M3 8l5-5h8l5 5-9 13zM3 8h18M8 8l4 13 4-13-4-5z"/></symbol>
   <symbol id="world" viewBox="0 0 24 24"><path d="M2 12a10 10 0 1020 0 10 10 0 10-20 0M2 12h20M12 2q-9 10 0 20 9-10 0-20"/></symbol>
+  <symbol id="gamepad" viewBox="0 0 24 24">
+    <path fill="#7358c5" d="M5 5h5v1h4V5h5v1h2v3h1v4h1v6h-1v1h-4v-1h-1v-1h-1v-2H8v2H7v1H6v1H2v-1H1v-6h1V9h1V6h2z"/>
+    <path fill="#b69aff" d="M5 5h5v1h4V5h5v1h2v4h1v5h1v2h-1v1h-3v-1h-2v-2h-1v-1H8v1H7v2H5v1H2v-1H1v-2h1v-5h1V6h2z"/>
+    <path fill="#eee3ff" d="M5 5h5v1H5zm9 0h5v1h-5zM3 6h2v1H4v2H3z"/>
+    <path fill="#30224e" d="M6 8h2v2h2v2H8v2H6v-2H4v-2h2zM14 11h2v2h-2zm3-3h2v2h-2z"/>
+    <path fill="#fcedb6" d="M17 8h2v1h-2z"/><path fill="#ff96ca" d="M14 11h2v1h-2z"/>
+  </symbol>
+  <symbol id="comments" viewBox="0 0 24 24">
+    <path fill="#368abc" d="M4 4h16v2h2v11h-2v1h-9v1H9v2H7v1H5v-4H4v-1H2V6h2z"/>
+    <path fill="#73dbfc" d="M4 4h16v1h2v10h-2v1h-9v1H9v1H7v2H5v-4H4v-1H2V5h2z"/>
+    <path fill="#d4faff" d="M4 4h15v1H5v1H4v3H3V5h1z"/>
+    <path fill="#123755" d="M6 9h2v3H6zm5 0h2v3h-2zm5 0h2v3h-2z"/>
+  </symbol>
+  <symbol id="health" viewBox="0 0 24 24">
+    <path fill="#cf477f" d="M4 4h6v1h1v1h2V5h1V4h6v1h2v2h1v6h-2v2h-2v2h-2v2h-2v1h-2v2h-2v-2H9v-1H7v-2H5v-2H3v-2H1V7h1V5h2z"/>
+    <path fill="#ff87ac" d="M4 4h6v1h1v1h2V5h1V4h6v1h1v2h1v4h-2v2h-2v2h-2v1h-2v2h-3v-1H9v-1H7v-2H5v-2H3v-2H1V7h1V5h2z"/>
+    <path fill="#ffe3ef" d="M5 5h3v2H6v1H5v2H3V7h2z"/>
+  </symbol>
+  <symbol id="bolt" viewBox="0 0 24 24">
+    <path fill="#73ad43" d="M10 2h10v2h-1v2h-2v2h-1v2h4v3h-2v2h-2v2h-2v2h-2v2h-2v2H6v-3h1v-3h1v-2H4v-3h1v-2h1V8h1V6h1V4h2z"/>
+    <path fill="#c3f679" d="M10 2h9v1h-2v2h-1v2h-2v3h6v1h-2v2h-2v2h-2v2h-2v2h-2v2H8v1H6v-2h1v-3h1v-2h1v-2H4v-1h1v-2h1V8h1V6h1V4h2z"/>
+    <path fill="#f1ffbf" d="M10 2h8v1h-7v2H9V4h1zm4 8h5v1h-5z"/>
+  </symbol>
 </svg>

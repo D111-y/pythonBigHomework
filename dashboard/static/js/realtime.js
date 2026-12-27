@@ -96,7 +96,10 @@ window.SteamReplay = (() => {
         if (connection !== socket) return;
         const last = pending[pending.length - 1];
         if (last && last.seq === last.total) return; // 最后一帧仍在节流队列中。
-        if (event.code === 1008) {
+        if (event.code === 1000 && !last) {
+          disconnect();
+          changeState("ended");
+        } else if (event.code === 1008) {
           disconnect();
           changeState("error");
         } else {

@@ -301,6 +301,22 @@ def crawl_one(row, target, since, tag, sleep, languages):
     if os.path.exists(state_path):
         with open(state_path, encoding="utf-8") as f:
             state = json.load(f)
+    seen = set()
+    if os.path.exists(out_path):
+        with open(out_path, encoding="utf-8") as src:
+            for line in src:
+                if line.strip():
+                    seen.add(str(json.loads(line)["recommendationid"]))
+    if len(seen) != state["count"] or not state.get("page_safe"):
+        state = {"cursor": "*", "done": False}
+    state["count"] = len(seen)
+
+    def checkpoint():
+        state["page_safe"] = True
+        with open(state_path + ".tmp", "w", encoding="utf-8") as sf:
+            json.dump(state, sf, ensure_ascii=False)
+        os.replace(state_path + ".tmp", state_path)
+
     if state.get("done") and not since:
         logging.info("[%s] 已完成，跳过（%d 条）", row["name_cn"], state["count"])
         return state["count"]
@@ -318,9 +334,14 @@ def crawl_one(row, target, since, tag, sleep, languages):
             reviews = data.get("reviews") or []
             if not reviews:
                 state["done"] = True
+                checkpoint()
                 break
 
-            for r in reviews:
+            for position, r in enumerate(reviews, 1):
+                key = r.get("recommendationid")
+                if key is None or str(key) in seen:
+                    continue
+                seen.add(str(key))
                 f.write(json.dumps(to_record(r, row, appid), ensure_ascii=False) + "\n")
                 count += 1
                 if count >= target:
@@ -328,14 +349,11 @@ def crawl_one(row, target, since, tag, sleep, languages):
             f.flush()
 
             new_cursor = data.get("cursor")
-            state.update({"cursor": new_cursor or "*", "count": count})
-            with open(state_path, "w", encoding="utf-8") as sf:
-                json.dump(state, sf, ensure_ascii=False)
-
-            if not new_cursor or new_cursor == cursor:
-                state["done"] = True
-                with open(state_path, "w", encoding="utf-8") as sf:
-                    json.dump(state, sf, ensure_ascii=False)
+            partial = position < len(reviews)
+            state.update(cursor=cursor if partial else new_cursor or "*", count=count,
+                         done=not partial and (not new_cursor or new_cursor == cursor))
+            checkpoint()
+            if partial or state["done"]:
                 break
             cursor = new_cursor
             time.sleep(sleep + random.random() * 0.6)
@@ -573,7 +591,7 @@ def main():
     c.set_defaults(func=cmd_check)
 
     g = sub.add_parser("crawl", help="抓取评测")
-    g.add_argument("--target", type=int, default=130)
+    g.add_argument("--target", type=int, default=100)
     g.add_argument("--since", type=int, default=0, help="只抓该 unix 时间戳之后")
     g.add_argument("--tag", default="wave1")
     g.add_argument("--sleep", type=float, default=1.2)

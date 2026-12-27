@@ -3,9 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#0e0f16">
+  <meta name="theme-color" content="#10101c">
   <title>GameScope · Steam 游戏市场洞察</title>
   <link rel="icon" href="/static/art/alien.svg">
+  <link rel="preload" as="image" href="/static/art/moonrise.png">
   <link rel="stylesheet" href="/static/css/dashboard.css">
   {% for file in ['vendor/echarts.min.js','vendor/echarts-wordcloud.min.js','js/api.js','js/charts.js','js/realtime.js','js/app.js'] %}
   <script defer src="/static/{{ file }}"></script>
@@ -16,7 +17,7 @@
 {%- endmacro %}
 {% macro plot(id, label) -%}
 <div class="plot" id="box-{{ id }}">
-  <div class="chart" id="chart-{{ id }}" role="img" aria-label="{{ label }}"></div>
+  <div class="chart" id="chart-{{ id }}" role="img" aria-label="{{ label }}" aria-describedby="analysis-{{ id }}"></div>
   <div class="message" hidden></div>
 </div>
 {%- endmacro %}
@@ -39,10 +40,12 @@
   <header class="mast">
     <div class="wrap top">
       <a class="brand" href="#category"><img src="/static/art/alien.svg" alt="">Game<span>Scope</span></a>
-      <nav role="tablist" aria-label="研究章节">
+      <nav aria-label="研究章节">
+        <div role="tablist" aria-label="分析页面">
         {% for id, symbol, title in pages %}
         <button role="tab" data-tab="{{ id }}" id="tab-{{ id }}" aria-controls="panel-{{ id }}" aria-selected="{{ 'true' if loop.first else 'false' }}">{{ icon(symbol) }}{{ title }}</button>
         {% endfor %}
+        </div>
       </nav>
       <div class="tools">
         <button id="about" title="数据说明" aria-label="数据说明">{{ icon('database') }}<span>数据说明</span></button>
@@ -53,12 +56,16 @@
 
   <main class="wrap">
     <section class="hero">
-      <div class="overline"><i></i> STEAM MARKET RESEARCH</div>
+      <div class="overline"><i aria-hidden="true"></i>Steam 游戏市场调研</div>
       <h1 id="heading">哪类游戏更受认可，哪类更热？</h1>
       <p id="subtitle">比较六大品类的玩家口碑、在线热度与头部集中度</p>
     </section>
     <noscript>请启用 JavaScript 以使用交互图表。</noscript>
     <div id="samples">
+      <section class="metrics" id="kpis" aria-label="当前筛选的样本指标" aria-live="polite"></section>
+      <button type="button" id="filter-toggle" aria-controls="filters" aria-expanded="false">
+        {{ icon('filter') }}筛选<span id="filter-summary"></span>{{ icon('chevron') }}
+      </button>
       <section id="filters" aria-label="筛选分析样本">
         <div class="chips" id="category-chips" role="group" aria-label="品类，可多选取并集"></div>
         <div class="pickers">
@@ -68,17 +75,18 @@
           <button type="button" id="reset" title="重置筛选" aria-label="重置筛选">{{ icon('rotate') }}重置</button>
         </div>
       </section>
-      <section class="metrics" id="kpis" aria-label="当前筛选的样本指标" aria-live="polite"></section>
     </div>
     <div class="feedback" id="feedback" role="status" hidden><span id="status"></span><button id="retry">重试</button></div>
     <div id="stage" tabindex="-1">
       <section role="tabpanel" id="panel-category" aria-labelledby="tab-category" class="layout single">
         <article class="panel">
           <div class="panel-head">
-            <h2>{{ icon('bars') }}品类热度与口碑</h2>
+            <div class="panel-title">
+              <h2>{{ icon('bars') }}品类热度与口碑</h2>
+              <span class="note" id="baseline-note"></span>
+            </div>
             {{ toggle('metric', [('avg_online','平均值'),('median_online','中位数')], '在线人数统计方式') }}
           </div>
-          <div class="note" id="baseline-note"></div>
           {{ plot('category', '六品类在线人数与样本好评率') }}
           {{ analysis('category', '品类热度与口碑') }}
         </article>
@@ -102,23 +110,23 @@
           <div id="same-counts" class="bars"></div>
           <p class="caption">同款可计入不同品类，分组款数不能直接相加。</p>
         </article>
-        <article class="panel" data-varied-price>
+        <article class="panel wide" data-varied-price>
           <div class="panel-head"><h2>{{ icon('scatter') }}价格与好评率</h2><span class="tiny" id="price-n"></span></div>
           <div class="note" id="price-axis"></div>
           {{ plot('price_review','每款游戏的价格与好评率散点') }}
           {{ analysis('price_review', '价格与好评率') }}
         </article>
         <article class="panel" data-varied-price>
-          <h2>{{ icon('bars') }}各价格档平均好评率</h2>
-          <p class="note">每款游戏权重相同，样本量标在价格档旁</p>
-          <div id="bands" class="bars"></div>
-          {{ analysis('bands', '各价格档平均好评率') }}
-        </article>
-        <article class="panel wide" data-varied-price>
           <h2>{{ icon('box') }}品类价格分布</h2>
+          <p class="note">箱体表示中间 50% 的价格范围，须线标出最低价和最高价。少于 5 款不画箱体。</p>
           {{ plot('price_box','各品类价格分布箱线图') }}
           {{ analysis('price_box', '品类价格分布') }}
-          <p class="caption">箱体覆盖中间 50% 的样本，须线表示最小值和最大值。少于 5 款不画箱体。</p>
+        </article>
+        <article class="panel" data-varied-price>
+          <h2>{{ icon('bars') }}各价格档平均好评率</h2>
+          <p class="note">每款游戏权重相同，横条表示平均好评率。</p>
+          <div id="bands" class="bars"></div>
+          {{ analysis('bands', '各价格档平均好评率') }}
         </article>
       </section>
 
@@ -177,7 +185,6 @@
         <article class="panel report">
           <header class="report-head">
             <div>
-              <p class="overline">GAMESCOPE · DECISION BRIEF</p>
               <h2>大众向 Steam 选品简报</h2>
             </div>
             <p class="report-scope" id="summary-scope">完整分析样本</p>
@@ -204,8 +211,8 @@
     </div>
     <footer><span>GameScope &nbsp; / &nbsp; Steam 六品类调研</span><span id="source"></span></footer>
   </main>
-  <dialog id="method">
-    <div class="panel-head"><h2>{{ icon('database') }}数据说明</h2><form method="dialog"><button aria-label="关闭">{{ icon('close') }}</button></form></div>
+  <dialog id="method" aria-labelledby="method-title">
+    <div class="panel-head"><h2 id="method-title">{{ icon('database') }}数据说明</h2><form method="dialog"><button aria-label="关闭">{{ icon('close') }}</button></form></div>
     <div class="prose" id="method-copy"></div>
   </dialog>
 </body>

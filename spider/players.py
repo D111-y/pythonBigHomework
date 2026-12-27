@@ -33,7 +33,9 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
+
+BEIJING = timezone(timedelta(hours=8))
 
 if hasattr(sys.stdout, "reconfigure"):
     try:
@@ -177,7 +179,7 @@ def cmd_sample(args):
                 appid = g["appid"].strip()
                 name = (g.get("name_cn") or "").strip()
                 n, err = get_players(opener, appid)
-                now = datetime.now()
+                now = datetime.now(BEIJING)
                 if n is None:
                     failed += 1
                     log.warning("  [%d/%d] %s 失败：%s", i, total, name, err)

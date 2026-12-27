@@ -15,15 +15,22 @@ class ApiError(Exception):
     pass
 
 
+def single(name):
+    values = request.args.getlist(name)
+    if len(values) > 1:
+        raise ApiError(f"{name} 不能重复传入")
+    return values[0].strip() if values else ""
+
+
 def _choice(name, choices, default):
-    value = request.args.get(name, "").strip() or default
+    value = single(name) or default
     if value not in choices:
         raise ApiError(f"{name} 仅支持 {'、'.join(choices)}")
     return value
 
 
 def _year(name):
-    raw = request.args.get(name, "").strip()
+    raw = single(name)
     if not raw:
         return None
     if not re.fullmatch(r"[1-9][0-9]{3}", raw):
@@ -32,7 +39,7 @@ def _year(name):
 
 
 def parse_filters():
-    cats = list(dict.fromkeys(c.strip() for c in request.args.get("category_ids", "").split(",") if c.strip()))
+    cats = list(dict.fromkeys(c.strip() for c in single("category_ids").split(",") if c.strip()))
     if any(c not in config.CATEGORIES for c in cats):
         raise ApiError("未知品类，请从六个品类中选择")
     start, end = _year("release_year_from"), _year("release_year_to")
@@ -44,7 +51,13 @@ def parse_filters():
 
 
 def ok(data, chart=None):
-    batch = request.args.get("batch_range", "").strip() or "wave1"
+    batch = "wave1"
+    if chart in {"summary", "category", "year_heatmap"}:
+        batch = single("batch_range") or "wave1"
+    elif chart in {"comparison", "project_summary", "meta"}:
+        batch = "+".join(get_store().waves)
+    elif chart == "online_snapshot":
+        batch = "global_history"
     if chart:
         data["chart"] = chart
     meta = {"batch_id": batch if batch != "all" else "wave1", "rule_version": config.RULE_VERSION,

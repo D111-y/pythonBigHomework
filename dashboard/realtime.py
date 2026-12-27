@@ -21,6 +21,9 @@ def replay_points(points, after=0):
         captured_at, count = points[index]
         previous = window[-1] if window else None
         change = (count - previous) * 100 / previous if previous else None
+        display = round(change, 2) if change is not None else None
+        if change is not None and abs(change) < ALERT_THRESHOLD_PCT <= abs(display):
+            display = change
         window.append(count)
         yield {
             "seq": index + 1,
@@ -28,7 +31,7 @@ def replay_points(points, after=0):
             "captured_at": captured_at,
             "online_users": count,
             "rolling_mean": round(sum(window) / len(window)),
-            "change_pct": round(change, 2) if change is not None else None,
+            "change_pct": display,
             "alert_threshold_pct": ALERT_THRESHOLD_PCT,
             "alert": change is not None and abs(change) >= ALERT_THRESHOLD_PCT,
         }

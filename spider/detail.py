@@ -283,9 +283,16 @@ def cmd_fetch(args):
 
     cols = COLUMNS
     if rows:
-        write_csv(OUT_CSV, rows, cols)
-        log.info("写出 %s：%d 行", os.path.basename(OUT_CSV), len(rows))
-    if bad:
+        target = os.path.join(HERE, "detail_preview.csv") if args.limit else OUT_CSV
+        if not args.limit and os.path.exists(target):
+            with open(target, encoding="utf-8-sig") as existing:
+                previous = {r["appid"] for r in csv.DictReader(existing)}
+            if previous - {r["appid"] for r in rows}:
+                log.error("新结果缺少已有游戏，保留原详情表")
+                return 1
+        write_csv(target, rows, cols)
+        log.info("写出 %s：%d 行", os.path.basename(target), len(rows))
+    if bad and not args.limit:
         write_csv(BAD_CSV, bad, ["appid", "name", "reason"])
         log.info("写出 %s：%d 行", os.path.basename(BAD_CSV), len(bad))
     log.info("结束。新抓 %d，复用 %d，失败 %d，用时 %.1f 分钟",

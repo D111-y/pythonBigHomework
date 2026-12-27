@@ -2,11 +2,11 @@
 import pandas as pd
 
 if __package__:
-    from .clean import CLEAN, DATA, DURATIONS, ORIGINAL, PRICE, RULE_VERSION, clean_players
+    from .clean import CLEAN, DATA, DURATIONS, ORIGINAL, PRICE, RULE_VERSION, clean_players, release_groups
 else:
     import sys
 
-    from clean import CLEAN, DATA, DURATIONS, ORIGINAL, PRICE, RULE_VERSION, clean_players
+    from clean import CLEAN, DATA, DURATIONS, ORIGINAL, PRICE, RULE_VERSION, clean_players, release_groups
     sys.path.insert(0, str(DATA.parent))
 
 from dashboard.services.words import word_profile
@@ -143,8 +143,7 @@ def summarize(dim, fact, second=None):
         "| 发行年份 | 游戏数 | 有在线数据 | 在线中位数 | 平均好评率 |",
         "|---|---:|---:|---:|---:|",
     ]
-    periods = pd.cut(sample["发行年份"], [0, 2022, 2024, 2025, 2026],
-                     labels=["截至 2022 年", "2023–2024", "2025", "2026"])
+    periods = release_groups(sample["发行年份"])
     for name, group in sample.groupby(periods, observed=True):
         online = group["在线人数"].dropna()
         lines.append(f"| {name} | {len(group)} | {len(online)} | {online.median():,.1f} | "
@@ -188,7 +187,7 @@ def summarize(dim, fact, second=None):
 
 def main():
     dim = pd.read_csv(CLEAN / "dim_games.csv")
-    fact = pd.read_csv(CLEAN / "fact_reviews.csv", low_memory=False)
+    fact = pd.read_csv(CLEAN / "fact_reviews.csv", low_memory=False, converters={"评测正文": str})
     snapshot = DATA / "wave2" / "在线人数_wave2.csv"
     second = pd.read_csv(snapshot) if snapshot.exists() else None
     destination = CLEAN / "探索性分析.md"
