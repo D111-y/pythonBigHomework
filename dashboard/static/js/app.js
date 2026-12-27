@@ -443,6 +443,94 @@
     resetFilters();
   }
 
+  let mobileUrl = "", mobileRequest = 0;
+  function mobileStatus(message, state = "") {
+    $("mobile-status").textContent = message;
+    if (state) $("mobile-status").dataset.state = state;
+    else delete $("mobile-status").dataset.state;
+  }
+
+  function renderMobileQr(data) {
+    const qrBox = $("mobile-qr");
+    const ready = Boolean(data?.available && data.url);
+    qrBox.innerHTML = "";
+    qrBox.hidden = !ready;
+    $("mobile-address").hidden = !ready;
+    $("mobile-copy").hidden = !ready;
+    mobileUrl = ready ? data.url : "";
+    if (!ready) {
+      $("mobile-url").textContent = "";
+      mobileStatus(data?.message || "当前无法生成二维码。", "error");
+      return;
+    }
+    if (typeof qrcode !== "function") {
+      qrBox.hidden = true;
+      mobileStatus("二维码组件加载失败，请刷新页面重试。", "error");
+      return;
+    }
+    const code = qrcode(0, "M");
+    code.addData(data.url);
+    code.make();
+    qrBox.innerHTML = code.createSvgTag({ cellSize: 8, margin: 32, scalable: true });
+    $("mobile-url").textContent = data.url;
+    mobileStatus(data.message || "请用手机相机扫描二维码打开大屏。");
+  }
+
+  async function openMobileShare() {
+    const dialog = $("mobile-dialog");
+    const request = ++mobileRequest;
+    mobileUrl = "";
+    $("mobile-qr").innerHTML = "";
+    $("mobile-qr").hidden = false;
+    $("mobile-address").hidden = true;
+    $("mobile-copy").hidden = true;
+    $("mobile-copy").textContent = "复制链接";
+    mobileStatus("正在获取局域网地址…");
+    if (!dialog.open) dialog.showModal();
+    try {
+      const { data } = await API.get("/api/v1/share/mobile");
+      if (request !== mobileRequest || !dialog.open) return;
+      renderMobileQr(data);
+    } catch (e) {
+      if (request !== mobileRequest || !dialog.open) return;
+      $("mobile-qr").hidden = true;
+      mobileStatus("生成二维码失败 · " + e.message, "error");
+    }
+  }
+
+  $("mobile-share").onclick = openMobileShare;
+  $("mobile-dialog").addEventListener("close", () => {
+    mobileRequest++;
+    mobileUrl = "";
+  });
+  $("mobile-copy").onclick = async () => {
+    if (!mobileUrl) return;
+    let copied = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(mobileUrl);
+        copied = true;
+      }
+    } catch { copied = false; }
+    if (!copied) {
+      const area = document.createElement("textarea");
+      area.value = mobileUrl;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.append(area);
+      area.select();
+      try { copied = document.execCommand("copy"); } catch { copied = false; }
+      area.remove();
+    }
+    if (!copied) {
+      mobileStatus("复制失败，请手动选择上方地址。", "error");
+      return;
+    }
+    $("mobile-copy").textContent = "已复制";
+    setTimeout(() => { $("mobile-copy").textContent = "复制链接"; }, 1600);
+  };
+
   $("about").onclick = () => $("method").showModal();
   $("filter-toggle").onclick = e => {
     const button = e.currentTarget;

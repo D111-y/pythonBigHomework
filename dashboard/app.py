@@ -7,7 +7,7 @@ from werkzeug.exceptions import HTTPException
 
 from dashboard import config
 from dashboard.charts import category, online, price_box, price_review, trend, wordcloud, year_heatmap
-from dashboard.services import options
+from dashboard.services import options, share
 from dashboard.services.data_store import get_store
 
 
@@ -77,7 +77,7 @@ def chart_response(builder, payload, name, field, extras=()):
     return ok(data, name)
 
 
-def create_app():
+def create_app(share_host="127.0.0.1", share_port=8765):
     app = Flask(__name__, static_folder="static", template_folder="templates")
     app.json.ensure_ascii = False
     store = get_store()
@@ -95,6 +95,10 @@ def create_app():
     @app.get("/api/v1/health")
     def health():
         return ok({"status": "ok", "games": len(store.games), "reviews": len(store.reviews)})
+
+    @app.get("/api/v1/share/mobile")
+    def share_mobile():
+        return ok(share.mobile_share(request.host_url, share_host, share_port))
 
     @app.get("/api/v1/meta/categories")
     def meta_categories():

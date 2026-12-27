@@ -58,6 +58,8 @@ nav button:focus-visible { outline-offset:-4px }
 .tools button:hover, dialog button:hover { background:var(--soft) }
 #fullscreen { border:1px solid var(--border); background:var(--panel) }
 #fullscreen:hover { border-color:var(--purple) }
+#mobile-share { border:1px solid var(--border); background:var(--panel) }
+#mobile-share:hover { border-color:var(--purple) }
 .hero {
   position:relative; isolation:isolate; display:flex; flex-direction:column; justify-content:center;
   gap:5px; padding:18px 0 36px; min-height:clamp(172px,20.5vh,232px);
@@ -267,6 +269,18 @@ dialog { color:var(--text);padding:22px 26px 26px;width:min(560px,92vw);box-shad
 dialog .prose { margin-top:12px }
 dialog button { background:var(--soft) }
 dialog::backdrop { background:#05050bcc;backdrop-filter:blur(5px) }
+#mobile-dialog { width:min(600px,92vw); max-height:92vh; overflow:auto }
+.share-body { display:grid; grid-template-columns:minmax(176px,220px) minmax(0,1fr); align-items:center; gap:22px; margin-top:14px }
+.share-qr { display:grid; place-items:center; aspect-ratio:1; padding:10px; overflow:hidden; border-radius:12px; background:#fff }
+.share-qr svg { display:block; width:100%; height:auto }
+.share-copy { min-width:0; display:grid; gap:10px; justify-items:start }
+.share-copy p { color:#d0d2e0; font-size:16px; line-height:1.75 }
+.share-copy .note { color:var(--dim); font-size:14px }
+.share-address { display:grid; gap:6px; width:100% }
+.share-address > span { color:var(--muted); font-size:13px }
+#mobile-url { display:block; width:100%; padding:9px 11px; border:1px solid var(--border); border-radius:8px; background:#10101c; color:var(--lime); font:14px/1.6 Consolas,monospace; overflow-wrap:anywhere }
+#mobile-copy { min-height:36px; padding-inline:12px; border:1px solid var(--border); border-radius:8px; font-size:14px }
+#mobile-status[data-state=error] { color:#ffbba9 }
 footer { padding:20px 0 28px;gap:10px;justify-content:space-between;color:var(--dim);font-size:13px;flex-wrap:wrap }
 @media (min-width:2100px) {
   .hero::before { inset-inline:-190px; mask-image:linear-gradient(90deg,transparent,#000 10% 90%,transparent) }
@@ -348,6 +362,7 @@ footer { padding:20px 0 28px;gap:10px;justify-content:space-between;color:var(--
   .report-support-item { grid-template-columns:minmax(0,1fr); gap:4px; padding:14px 0 }
   .report-support-item:first-child { padding-top:0 }
   .report-support-item:last-child { padding-bottom:0 }
+  #mobile-share span { display:none }
 }
 @container (max-width:619px) {
   #box-category { min-height:400px }
@@ -429,6 +444,9 @@ footer { padding:20px 0 28px;gap:10px;justify-content:space-between;color:var(--
   #panel-price .analysis-label { line-height:22px }
   #bands { gap:13px }
   .price-band { gap:4px 10px; font-size:15px }
+  .share-body { grid-template-columns:minmax(0,1fr); gap:14px }
+  .share-qr { width:min(250px,100%); margin-inline:auto }
+  .share-copy { justify-items:center; text-align:center }
 }
 @media (max-width:374px) {
   .brand { font-size:20px }
